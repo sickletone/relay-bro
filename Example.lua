@@ -90,7 +90,7 @@ LeftGroupBox:AddToggle("MyToggle", {
 }):AddColorPicker("ColorPicker1", {
 	Default = Color3.new(1, 0, 0),
 	Title = "Some color1", -- Optional. Allows you to have a custom color picker title (when you open it)
-	Transparency = 0, -- Optional. Enables transparency changing for this color picker (leave as nil to disable)
+	Transparency = 0, -- Sets the starting transparency for this color picker
 
 	Callback = function(Value, Transparency)
 		print("[cb] Color changed!", Value, "| Transparency changed to:", Transparency)
@@ -331,8 +331,9 @@ LeftGroupBox:AddCurve("MyCurve", {
 	Min = 0,
 	Max = 100,
 	Rounding = 0,
-	Points = 5,
-	Default = { 0, 25, 50, 75, 100 },
+	Points = 9,
+	Height = 150,
+	Default = { 0, 8, 32, 38, 66, 72, 82, 98, 98 },
 
 	Callback = function(Value)
 		print("[cb] Curve changed:", table.concat(Value, ", "))
@@ -566,10 +567,10 @@ DropdownGroupBox:AddDropdown("MyTeamDropdown", {
 LeftGroupBox:AddLabel("Color"):AddColorPicker("ColorPicker", {
 	Default = Color3.new(0, 1, 0), -- Bright green
 	Title = "Some color", -- Optional. Allows you to have a custom color picker title (when you open it)
-	Transparency = 0, -- Optional. Enables transparency changing for this color picker (leave as nil to disable)
+	Transparency = 0, -- Optional. Sets the starting transparency for the color picker
 
-	Callback = function(Value)
-		print("[cb] Color changed!", Value)
+	Callback = function(Value, Transparency)
+		print("[cb] Color changed!", Value, "| Transparency:", Transparency)
 	end
 })
 

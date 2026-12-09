@@ -927,6 +927,7 @@ do
             Value = Info.Default;
             Transparency = Info.Transparency or 0;
             Type = 'ColorPicker';
+            HasTransparency = true;
             Title = type(Info.Title) == 'string' and Info.Title or 'Color picker',
             Callback = Info.Callback or function(Color) end;
         };
@@ -952,7 +953,7 @@ do
             Size = UDim2.new(0, 27, 0, 13);
             ZIndex = 5;
             Image = 'http://www.roblox.com/asset/?id=12977615774';
-            Visible = not not Info.Transparency;
+            Visible = true;
             Parent = DisplayFrame;
         });
 
@@ -961,14 +962,26 @@ do
             BackgroundColor3 = Color3.new(1, 1, 1);
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18),
-            Size = UDim2.fromOffset(230, Info.Transparency and 271 or 253);
+            Size = UDim2.fromOffset(230, 280);
             Visible = false;
             ZIndex = 15;
             Parent = ScreenGui,
         });
-        DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
-            PickerFrameOuter.Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18);
-        end)
+        local PickerScale = Library:Create('UIScale', {
+            Scale = Library.IsMobile and 0.78 or 1;
+            Parent = PickerFrameOuter;
+        });
+        local function UpdatePickerPosition()
+            local Camera = workspace.CurrentCamera
+            local Viewport = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+            local Scale = PickerScale.Scale
+            local Width = PickerFrameOuter.Size.X.Offset * Scale
+            local Height = PickerFrameOuter.Size.Y.Offset * Scale
+            local X = math.clamp(DisplayFrame.AbsolutePosition.X, 4, math.max(4, Viewport.X - Width - 4))
+            local Y = math.clamp(DisplayFrame.AbsolutePosition.Y + 18, 4, math.max(4, Viewport.Y - Height - 4))
+            PickerFrameOuter.Position = UDim2.fromOffset(X, Y)
+        end
+        DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(UpdatePickerPosition)
 
         local PickerFrameInner = Library:Create('Frame', {
             BackgroundColor3 = Library.BackgroundColor;
@@ -1101,42 +1114,77 @@ do
             PlaceholderText = 'RGB color',
             TextColor3 = Library.FontColor
         });
-        local TransparencyBoxOuter, TransparencyBoxInner, TransparencyCursor;
-        
-        if Info.Transparency then 
-            TransparencyBoxOuter = Library:Create('Frame', {
-                BorderColor3 = Color3.new(0, 0, 0);
-                Position = UDim2.fromOffset(4, 251);
-                Size = UDim2.new(1, -8, 0, 15);
-                ZIndex = 19;
-                Parent = PickerFrameInner;
-            });
-            TransparencyBoxInner = Library:Create('Frame', {
-                BackgroundColor3 = ColorPicker.Value;
-                BorderColor3 = Library.OutlineColor;
-                BorderMode = Enum.BorderMode.Inset;
-                Size = UDim2.new(1, 0, 1, 0);
-                ZIndex = 19;
-                Parent = TransparencyBoxOuter;
-            });
-            Library:AddToRegistry(TransparencyBoxInner, { BorderColor3 = 'OutlineColor' });
+        local TransparencyBoxOuter, TransparencyBoxInner, TransparencyFill, TransparencyCursor, TransparencyValue;
 
-            Library:Create('ImageLabel', {
-                BackgroundTransparency = 1;
-                Size = UDim2.new(1, 0, 1, 0);
-                Image = 'http://www.roblox.com/asset/?id=12978095818';
-                ZIndex = 20;
-                Parent = TransparencyBoxInner;
+        local TransparencyLabel = Library:CreateLabel({
+            Position = UDim2.fromOffset(5, 248);
+            Size = UDim2.new(1, -50, 0, 14);
+            Text = 'Transparency';
+            TextSize = Library.FontSize - 2;
+            TextXAlignment = Enum.TextXAlignment.Left;
+            ZIndex = 19;
+            Parent = PickerFrameInner;
+        });
+        Library:AddToRegistry(TransparencyLabel, { TextColor3 = 'FontColor' });
+
+        TransparencyValue = Library:CreateLabel({
+            Position = UDim2.new(1, -45, 0, 248);
+            Size = UDim2.fromOffset(40, 14);
+            Text = '0%';
+            TextSize = Library.FontSize - 2;
+            TextXAlignment = Enum.TextXAlignment.Right;
+            ZIndex = 19;
+            Parent = PickerFrameInner;
+        });
+        Library:AddToRegistry(TransparencyValue, { TextColor3 = 'FontColor' });
+
+        TransparencyBoxOuter = Library:Create('Frame', {
+            BorderColor3 = Color3.new(0, 0, 0);
+            Position = UDim2.fromOffset(4, 264);
+            Size = UDim2.new(1, -8, 0, 12);
+            ZIndex = 19;
+            Parent = PickerFrameInner;
+        });
+        TransparencyBoxInner = Library:Create('Frame', {
+            BackgroundTransparency = 1;
+            BorderColor3 = Library.OutlineColor;
+            BorderMode = Enum.BorderMode.Inset;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = 20;
+            Parent = TransparencyBoxOuter;
+        });
+        Library:AddToRegistry(TransparencyBoxInner, { BorderColor3 = 'OutlineColor' });
+
+        Library:Create('ImageLabel', {
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            Image = 'http://www.roblox.com/asset/?id=12978095818';
+            ZIndex = 20;
+            Parent = TransparencyBoxInner;
+        });
+        TransparencyFill = Library:Create('Frame', {
+            BackgroundColor3 = ColorPicker.Value;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = 21;
+            Parent = TransparencyBoxInner;
+        });
+        Library:Create('UIGradient', {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0);
+                NumberSequenceKeypoint.new(1, 1);
             });
-            TransparencyCursor = Library:Create('Frame', { 
-                BackgroundColor3 = Color3.new(1, 1, 1);
-                AnchorPoint = Vector2.new(0.5, 0);
-                BorderColor3 = Color3.new(0, 0, 0);
-                Size = UDim2.new(0, 1, 1, 0);
-                ZIndex = 21;
-                Parent = TransparencyBoxInner;
-            });
-        end;
+            Parent = TransparencyFill;
+        });
+        TransparencyCursor = Library:Create('Frame', {
+            BackgroundColor3 = Color3.new(1, 1, 1);
+            AnchorPoint = Vector2.new(0.5, 0);
+            BorderColor3 = Color3.new(0, 0, 0);
+            Size = UDim2.new(0, 2, 1, 0);
+            ZIndex = 22;
+            Parent = TransparencyBoxInner;
+        });
 
         local DisplayLabel = Library:CreateLabel({
             Size = UDim2.new(1, 0, 0, 14);
@@ -1318,10 +1366,10 @@ do
                 BackgroundTransparency = ColorPicker.Transparency;
                 BorderColor3 = Library:GetDarkerColor(ColorPicker.Value);
             });
-            if TransparencyBoxInner then
-                TransparencyBoxInner.BackgroundColor3 = ColorPicker.Value;
-                TransparencyCursor.Position = UDim2.new(1 - ColorPicker.Transparency, 0, 0, 0);
-            end;
+            CheckerFrame.Visible = ColorPicker.Transparency > 0;
+            TransparencyFill.BackgroundColor3 = ColorPicker.Value;
+            TransparencyCursor.Position = UDim2.new(ColorPicker.Transparency, 0, 0, 0);
+            TransparencyValue.Text = tostring(math.floor(ColorPicker.Transparency * 100 + 0.5)) .. '%';
 
             CursorOuter.Position = UDim2.new(ColorPicker.Sat, 0, 1 - ColorPicker.Vib, 0);
             HueCursor.Position = UDim2.new(0, 0, ColorPicker.Hue, 0);
@@ -1329,7 +1377,7 @@ do
             HueBox.Text = '#' .. ColorPicker.Value:ToHex()
             RgbBox.Text = table.concat({ math.floor(ColorPicker.Value.R * 255), math.floor(ColorPicker.Value.G * 255), math.floor(ColorPicker.Value.B * 255) }, ', ')
 
-            Library:SafeCallback(ColorPicker.Callback, ColorPicker.Value);
+            Library:SafeCallback(ColorPicker.Callback, ColorPicker.Value, ColorPicker.Transparency);
             Library:SafeCallback(ColorPicker.Changed, ColorPicker.Value);
         end;
 
@@ -1348,6 +1396,7 @@ do
 
             PickerFrameOuter.Visible = true;
             Library.OpenedFrames[PickerFrameOuter] = true;
+            UpdatePickerPosition();
         end;
         function ColorPicker:Hide()
             PickerFrameOuter.Visible = false;
@@ -1451,7 +1500,7 @@ do
                         local MaxX = MinX + TransparencyBoxInner.AbsoluteSize.X;
                         local MouseX = math.clamp(PosX, MinX, MaxX);
 
-                        ColorPicker.Transparency = 1 - ((MouseX - MinX) / (MaxX - MinX));
+                        ColorPicker.Transparency = (MouseX - MinX) / (MaxX - MinX);
                         ColorPicker:Display();
                     end
 
@@ -1517,6 +1566,7 @@ do
             Library:SafeCallback(ColorPicker.TransparencyChanged, ColorPicker.Transparency);
         end;
 
+        task.defer(UpdatePickerPosition);
         ColorPicker:Display();
         ColorPicker.DisplayFrame = DisplayFrame
 
@@ -2975,21 +3025,21 @@ do
 
         if not Info.Compact then
             Library:CreateLabel({
-                Size = UDim2.new(1, 0, 0, 10);
+                Size = UDim2.new(1, 0, 0, 16);
                 TextSize = Library.FontSize;
                 Text = Info.Text;
                 TextXAlignment = Enum.TextXAlignment.Left;
-                TextYAlignment = Enum.TextYAlignment.Bottom;
+                TextYAlignment = Enum.TextYAlignment.Top;
                 ZIndex = 5;
                 Parent = Container;
             });
-            AddGap(Container, 3)
+            AddGap(Container, 5)
         end
 
         local GraphOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
-            Size = UDim2.new(1, -4, 0, Info.Height or 70);
+            Size = UDim2.new(1, -4, 0, Info.Height or 130);
             ZIndex = 5;
             Parent = Container;
         });
@@ -3000,6 +3050,7 @@ do
             BackgroundColor3 = Library.MainColor;
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
+            ClipsDescendants = true;
             Size = UDim2.new(1, 0, 1, 0);
             ZIndex = 6;
             Parent = GraphOuter;
@@ -3012,31 +3063,114 @@ do
             Library:AddToolTip(Info.Tooltip, GraphOuter)
         end
 
-        local Handles, Lines = {}, {}
-        for Index = 1, PointCount - 1 do
-            Lines[Index] = Library:Create('Frame', {
-                BackgroundColor3 = Library.AccentColor;
+        local Plot = Library:Create('Frame', {
+            BackgroundColor3 = Library.BackgroundColor;
+            BorderSizePixel = 0;
+            Position = UDim2.fromOffset(8, 8);
+            Size = UDim2.new(1, -16, 1, -16);
+            ZIndex = 6;
+            Parent = GraphInner;
+        });
+        Library:AddToRegistry(Plot, {
+            BackgroundColor3 = 'BackgroundColor';
+        });
+
+        for Index = 1, 4 do
+            local GridLine = Library:Create('Frame', {
+                BackgroundColor3 = Library.OutlineColor;
+                BackgroundTransparency = 0.55;
                 BorderSizePixel = 0;
-                AnchorPoint = Vector2.new(0, 0.5);
+                Position = UDim2.fromScale(0, Index / 4);
+                Size = UDim2.new(1, 0, 0, 1);
+                ZIndex = 8;
+                Parent = Plot;
+            });
+            Library:AddToRegistry(GridLine, { BackgroundColor3 = 'OutlineColor' });
+        end
+        for Index = 1, 7 do
+            local GridLine = Library:Create('Frame', {
+                BackgroundColor3 = Library.OutlineColor;
+                BackgroundTransparency = 0.55;
+                BorderSizePixel = 0;
+                Position = UDim2.fromScale(Index / 8, 0);
+                Size = UDim2.new(0, 1, 1, 0);
+                ZIndex = 8;
+                Parent = Plot;
+            });
+            Library:AddToRegistry(GridLine, { BackgroundColor3 = 'OutlineColor' });
+        end
+
+        local Fill = Library:Create('Frame', {
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            ClipsDescendants = true;
+            Size = UDim2.fromScale(1, 1);
+            ZIndex = 7;
+            Parent = Plot;
+        });
+        local SampleCount = math.clamp(math.floor(Info.Samples or 64), 24, 120)
+        local FillBars = {}
+        for Index = 1, SampleCount do
+            local Bar = Library:Create('Frame', {
+                BackgroundColor3 = Library.AccentColor;
+                BackgroundTransparency = 0.75;
+                BorderSizePixel = 0;
                 Size = UDim2.fromOffset(1, 1);
                 ZIndex = 7;
-                Parent = GraphInner;
+                Parent = Fill;
             });
-            Library:AddToRegistry(Lines[Index], { BackgroundColor3 = 'AccentColor' });
+            Library:Create('UIGradient', {
+                Rotation = 90;
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 0.15);
+                    NumberSequenceKeypoint.new(0.45, 0.45);
+                    NumberSequenceKeypoint.new(1, 0.85);
+                });
+                Parent = Bar;
+            });
+            Library:AddToRegistry(Bar, { BackgroundColor3 = 'AccentColor' });
+            FillBars[Index] = Bar
+        end
+
+        local Handles, Lines = {}, {}
+        for Index = 1, PointCount - 1 do
+            local Line = Library:Create('Frame', {
+                BackgroundColor3 = Library.AccentColor;
+                BorderSizePixel = 0;
+                AnchorPoint = Vector2.new(0.5, 0.5);
+                Size = UDim2.fromOffset(1, 2);
+                ZIndex = 9;
+                Parent = Plot;
+            });
+            Library:Create('UICorner', {
+                CornerRadius = UDim.new(1, 0);
+                Parent = Line;
+            });
+            Library:AddToRegistry(Line, { BackgroundColor3 = 'AccentColor' });
+            Lines[Index] = Line
         end
         for Index = 1, PointCount do
-            Handles[Index] = Library:Create('Frame', {
-                BackgroundColor3 = Library.AccentColor;
-                BorderColor3 = Library.AccentColorDark;
+            local Handle = Library:Create('Frame', {
+                BackgroundColor3 = Color3.fromRGB(245, 248, 245);
+                BorderSizePixel = 0;
                 AnchorPoint = Vector2.new(0.5, 0.5);
-                Size = UDim2.fromOffset(7, 7);
-                ZIndex = 9;
-                Parent = GraphInner;
+                Size = UDim2.fromOffset(8, 8);
+                Active = true;
+                ZIndex = 10;
+                Parent = Plot;
             });
-            Library:AddToRegistry(Handles[Index], {
-                BackgroundColor3 = 'AccentColor';
-                BorderColor3 = 'AccentColorDark';
+            local HandleCorner = Handle:FindFirstChildOfClass('UICorner')
+            if HandleCorner then
+                HandleCorner.CornerRadius = UDim.new(0.32, 0)
+            end
+            local HandleStroke = Library:Create('UIStroke', {
+                Color = Library.AccentColor;
+                Thickness = 1;
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+                Parent = Handle;
             });
+            Library:AddToRegistry(HandleStroke, { Color = 'AccentColor' });
+            Handles[Index] = Handle
         end
 
         local Defaults = Info.Default or {}
@@ -3048,31 +3182,64 @@ do
             Curve.Value[Index] = math.clamp(tonumber(Value) or Curve.Min, Curve.Min, Curve.Max)
         end
 
+        local function NormalizedAt(T)
+            local Scaled = math.clamp(T, 0, 1) * (PointCount - 1)
+            local Segment = math.clamp(math.floor(Scaled) + 1, 1, PointCount - 1)
+            local Alpha = Scaled - (Segment - 1)
+            local Start = Normalize(Curve.Value[Segment])
+            local Finish = Normalize(Curve.Value[Segment + 1])
+            return Start + (Finish - Start) * Alpha
+        end
+
         local function Update()
-            local Width, Height = GraphInner.AbsoluteSize.X, GraphInner.AbsoluteSize.Y
+            local Width, Height = Plot.AbsoluteSize.X, Plot.AbsoluteSize.Y
             if Width <= 0 or Height <= 0 then
                 return
             end
 
+            local MinSide = math.min(Width, Height)
+            local HandleSize = math.clamp(math.floor(MinSide * 0.05 + 0.5), 6, 8)
+            local LineThickness = math.clamp(MinSide * 0.014, 1, 2)
             local Points = {}
+
             for Index = 1, PointCount do
                 local X = ((Index - 1) / (PointCount - 1)) * Width
                 local Y = (1 - Normalize(Curve.Value[Index])) * Height
                 Points[Index] = Vector2.new(X, Y)
-                Handles[Index].Position = UDim2.fromOffset(X, Y)
+
+                local Handle = Handles[Index]
+                Handle.Size = UDim2.fromOffset(HandleSize, HandleSize)
+                Handle.Position = UDim2.fromOffset(X, Y)
+
+                local HandleCorner = Handle:FindFirstChildOfClass('UICorner')
+                if HandleCorner then
+                    HandleCorner.CornerRadius = UDim.new(0.32, 0)
+                end
+                local HandleStroke = Handle:FindFirstChildOfClass('UIStroke')
+                if HandleStroke then
+                    HandleStroke.Thickness = math.clamp(HandleSize * 0.14, 1, 1.6)
+                end
             end
 
             for Index = 1, #Lines do
                 local A, B = Points[Index], Points[Index + 1]
                 local Delta = B - A
                 local Line = Lines[Index]
-                Line.Position = UDim2.fromOffset(A.X, A.Y)
-                Line.Size = UDim2.fromOffset(math.max(Delta.Magnitude, 1), 1)
+                Line.Position = UDim2.fromOffset((A.X + B.X) / 2, (A.Y + B.Y) / 2)
+                Line.Size = UDim2.fromOffset(math.max(Delta.Magnitude, 1), LineThickness)
                 Line.Rotation = math.deg(math.atan2(Delta.Y, Delta.X))
+            end
+
+            for Index = 1, SampleCount do
+                local T = (Index - 1) / (SampleCount - 1)
+                local Y = (1 - NormalizedAt(T)) * Height
+                local Bar = FillBars[Index]
+                Bar.Position = UDim2.fromOffset(T * Width, Y)
+                Bar.Size = UDim2.fromOffset(math.max(Width / (SampleCount - 1) + 1, 1), math.max(Height - Y, 0))
             end
         end
 
-        GraphInner:GetPropertyChangedSignal('AbsoluteSize'):Connect(Update)
+        Plot:GetPropertyChangedSignal('AbsoluteSize'):Connect(Update)
         task.defer(Update)
 
         for Index = 1, PointCount do
@@ -3083,7 +3250,7 @@ do
                 end
 
                 local function Apply(PosY)
-                    local Relative = (PosY - GraphInner.AbsolutePosition.Y) / math.max(GraphInner.AbsoluteSize.Y, 1)
+                    local Relative = (PosY - Plot.AbsolutePosition.Y) / math.max(Plot.AbsoluteSize.Y, 1)
                     Curve.Value[Index] = Round(Curve.Min + (1 - math.clamp(Relative, 0, 1)) * (Curve.Max - Curve.Min))
                     Update()
                     Library:SafeCallback(Curve.Callback, Curve.Value)
