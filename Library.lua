@@ -56,8 +56,8 @@ local Library = {
     FontName = 'GothamBold',
     FontSize = 14,
 
-    CornerRadius = UDim.new(0, 4),
-    ScrollBarThickness = 6,
+    CornerRadius = UDim.new(0, 3),
+    ScrollBarThickness = 10,
 
     IsMobile = InputService.TouchEnabled,
     MobileConfig = {
@@ -179,7 +179,7 @@ function Library:AddCorner(Object, Radius)
     end
 
     local Corner = Instance.new('UICorner')
-    Corner.CornerRadius = Radius or Library.CornerRadius or UDim.new(0, 4)
+    Corner.CornerRadius = Radius or Library.CornerRadius or UDim.new(0, 3)
     Corner.Parent = Object
 end
 
@@ -429,6 +429,20 @@ function Library:ActivateControllerFocus()
     for _, Entry in next, Library.Focusables do
         if Entry.Object == Focused and Entry.Callbacks.Activate then
             Entry.Callbacks.Activate()
+            return
+        end
+    end
+end
+
+function Library:SecondaryControllerFocus()
+    local Focused = Library.Controller.Focused
+    if not Focused then
+        return
+    end
+
+    for _, Entry in next, Library.Focusables do
+        if Entry.Object == Focused and Entry.Callbacks.Secondary then
+            Entry.Callbacks.Secondary()
             return
         end
     end
@@ -1713,11 +1727,27 @@ do
         end;
 
         function KeyPicker:SetValue(Data)
-            local Key, Mode = Data[1], Data[2];
+            local Key, Mode
+            if type(Data) == 'table' then
+                Key = Data[1] or Data.key
+                Mode = Data[2] or Data.mode
+            else
+                Key = Data
+            end
+            if typeof(Key) == 'EnumItem' then
+                Key = Key.Name
+            end
+            if not Key then
+                return
+            end
             DisplayLabel.Text = Key;
             KeyPicker.Value = Key;
-            ModeButtons[Mode]:Select();
+            if Mode and ModeButtons[Mode] then
+                ModeButtons[Mode]:Select();
+            end
             KeyPicker:Update();
+            Library:SafeCallback(KeyPicker.ChangedCallback, Key)
+            Library:SafeCallback(KeyPicker.Changed, Key)
         end;
 
         function KeyPicker:OnClick(Callback)
@@ -1744,40 +1774,54 @@ do
         end
 
         local Picking = false;
-        PickOuter.InputBegan:Connect(function(Input)
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
-                Picking = true;
-                Library.Controller.Picking = true;
+        local CaptureEvent = nil;
 
-                task.delay(10, function()
-                    if Picking then
-                        Picking = false
-                        Library.Controller.Picking = false
+        local function StartPicking()
+            if Picking then
+                return
+            end
+
+            ModeSelectOuter.Visible = false;
+            Picking = true;
+            Library.Controller.Picking = true;
+
+            local Break;
+            local Text = '';
+
+            task.delay(10, function()
+                if Picking then
+                    Break = true;
+                    Picking = false;
+                    Library.Controller.Picking = false;
+                    DisplayLabel.Text = KeyPicker.Value;
+                    if CaptureEvent then
+                        CaptureEvent:Disconnect();
+                        CaptureEvent = nil;
                     end
-                end)
+                end
+            end)
 
-                DisplayLabel.Text = '';
+            DisplayLabel.Text = '';
 
-                local Break;
-                local Text = '';
+            task.spawn(function()
+                while (not Break) do
+                    if Text == '...' then
+                        Text = '';
+                    end
 
-                task.spawn(function()
-                    while (not Break) do
-                        if Text == '...' then
-                            Text = '';
-                        end;
+                    Text = Text .. '.';
+                    DisplayLabel.Text = Text;
 
-                        Text = Text .. '.';
-                        DisplayLabel.Text = Text;
+                    task.wait(0.4);
+                end
+            end);
 
-                        wait(0.4);
-                    end;
-                end);
+            task.delay(0.2, function()
+                if not Picking then
+                    return
+                end
 
-                wait(0.2);
-
-                local Event;
-                Event = InputService.InputBegan:Connect(function(Input)
+                CaptureEvent = InputService.InputBegan:Connect(function(Input)
                     local Key = Library:GetInputKeyName(Input);
                     if not Key then
                         return;
@@ -1790,16 +1834,55 @@ do
                     DisplayLabel.Text = Key;
                     KeyPicker.Value = Key;
                     PickOuter.Size = UDim2.new(0, (#Key > 4) and 44 or 28, 0, 15);
-                    Library:SafeCallback(KeyPicker.ChangedCallback, Input.KeyCode or Input.UserInputType)
-                    Library:SafeCallback(KeyPicker.Changed, Input.KeyCode or Input.UserInputType)
+                    Library:SafeCallback(KeyPicker.ChangedCallback, Key)
+                    Library:SafeCallback(KeyPicker.Changed, Key)
 
                     Library:AttemptSave();
-                    Event:Disconnect();
+                    if CaptureEvent then
+                        CaptureEvent:Disconnect();
+                        CaptureEvent = nil;
+                    end
                 end);
+            end);
+        end
+
+        local function CycleMode()
+            local NextMode
+            local Found = false
+
+            for _, Mode in next, Modes do
+                if Found then
+                    NextMode = Mode
+                    break
+                end
+                if Mode == KeyPicker.Mode then
+                    Found = true
+                end
+            end
+
+            if not NextMode then
+                NextMode = Modes[1]
+            end
+
+            if ModeButtons[NextMode] then
+                ModeButtons[NextMode]:Select()
+                KeyPicker:Update()
+                Library:AttemptSave()
+            end
+        end
+
+        PickOuter.InputBegan:Connect(function(Input)
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
+                StartPicking();
             elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
                 ModeSelectOuter.Visible = true;
             end;
         end);
+
+        Library:AddFocusable(PickOuter, {
+            Activate = StartPicking;
+            Secondary = CycleMode;
+        })
 
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
             if (not Picking) then
@@ -3546,14 +3629,25 @@ do
         function Dropdown:SetValue(Val)
             if Dropdown.Multi then
                 local nTable = {};
-                for Value, Bool in next, Val do
-                    if table.find(Dropdown.Values, Value) then
-                        nTable[Value] = true
-                    end;
-                end;
+                if Val then
+                    for Key, Value in next, Val do
+                        local Selected = Key
+                        if type(Key) == 'number' and type(Value) ~= 'boolean' then
+                            Selected = Value
+                        end
+
+                        if table.find(Dropdown.Values, Selected) then
+                            nTable[Selected] = true
+                        end
+                    end
+                end
 
                 Dropdown.Value = nTable;
             else
+                if type(Val) == 'number' then
+                    Val = Dropdown.Values[Val]
+                end
+
                 if (not Val) then
                     Dropdown.Value = nil;
                 elseif table.find(Dropdown.Values, Val) then
@@ -4027,6 +4121,12 @@ function Library:CreateMiniWindow(Config)
         end
     end)
 
+    Library:AddFocusable(CloseButton, {
+        Activate = function()
+            Mini:Hide()
+        end
+    })
+
     Library:MakeDraggable(Outer, 22)
 
     Mini.Container = Container
@@ -4094,7 +4194,7 @@ do
     });
     local WatermarkStroke = Library:Create('UIStroke', {
         Color = Library.AccentColor;
-        Thickness = 1;
+        Thickness = 0.5;
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
         Parent = WatermarkInner;
     });
@@ -4524,28 +4624,6 @@ function Library:CreateWindow(...)
         BorderColor3 = 'OutlineColor';
     });
     Outer.ClipsDescendants = true;
-    local CornerCircle = Library:Create('Frame', {
-        AnchorPoint      = Vector2.new(0.5, 0.5);
-        BackgroundColor3 = Library.AccentColor;
-        BackgroundTransparency = 0.5;
-        BorderSizePixel  = 0;
-        Position         = UDim2.new(1, 0, 1, 0);
-        Size             = UDim2.fromOffset(46, 46);
-        ZIndex           = 10;
-        Parent           = Inner;
-    });
-    local CornerCircleCorner = CornerCircle:FindFirstChildOfClass('UICorner')
-    if CornerCircleCorner then
-        CornerCircleCorner.CornerRadius = UDim.new(1, 0)
-    else
-        Library:Create('UICorner', {
-            CornerRadius = UDim.new(1, 0);
-            Parent       = CornerCircle;
-        });
-    end
-    Library:AddToRegistry(CornerCircle, {
-        BackgroundColor3 = 'AccentColor';
-    });
     function Window:SetWindowTitle(Title)
         WindowLabel.Text = Title;
     end;
@@ -5113,6 +5191,8 @@ function Library:CreateWindow(...)
         elseif Input.KeyCode == Enum.KeyCode.ButtonB then
             Library:CloseOpenedFrames()
             Library:SetControllerFocus(nil)
+        elseif Input.KeyCode == Enum.KeyCode.ButtonY then
+            Library:SecondaryControllerFocus()
         end
     end))
 

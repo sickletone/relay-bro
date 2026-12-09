@@ -54,16 +54,23 @@ local LeftGroupBox = Tabs.Main:AddLeftGroupbox("Groupbox")
 -- We can also get our Main tab via the following code:
 -- local LeftGroupBox = Window.Tabs.Main:AddLeftGroupbox("Groupbox")
 
--- Tabboxes are a tiny bit different, but here's a basic example:
---[[
+-- Tabboxes can be placed on the left or right side.
+-- Nested sub tabs use AddSubTabbox inside a tab.
+local LeftTabBox = Tabs.Main:AddLeftTabbox("Left tab box")
 
-local TabBox = Tabs.Main:AddLeftTabbox() -- Add Tabbox on left side
+local LeftTab1 = LeftTabBox:AddTab("Tab 1")
+LeftTab1:AddLabel("Content inside the left tab box")
+LeftTab1:AddToggle("LeftTabToggle", { Text = "Left tab toggle" })
 
-local Tab1 = TabBox:AddTab("Tab 1")
-local Tab2 = TabBox:AddTab("Tab 2")
+local SubTabs = LeftTab1:AddSubTabbox("Sub tabs")
+local SubTabA = SubTabs:AddTab("Sub Tab A")
+SubTabA:AddLabel("Content inside a sub tab")
+SubTabA:AddToggle("SubTabToggle", { Text = "Sub tab toggle" })
+local SubTabB = SubTabs:AddTab("Sub Tab B")
+SubTabB:AddLabel("More content inside a sub tab")
 
--- You can now call AddToggle, etc on the tabs you added to the Tabbox
-]]
+local LeftTab2 = LeftTabBox:AddTab("Tab 2")
+LeftTab2:AddLabel("Content inside the second left tab")
 
 -- Groupbox:AddToggle
 -- Arguments: Index, Options
@@ -436,7 +443,7 @@ DropdownGroupBox:AddDropdown("MyMultiDropdown", {
 	-- Default is the numeric index (e.g. "This" would be 1 since it if first in the values list)
 	-- Default also accepts a string as well
 
-	-- Currently you can not set multiple values with a dropdown
+	-- Set more than one value with an array or a map, e.g. { "This", "is" }
 
 	Values = { "This", "is", "a", "dropdown" },
 	Default = 1,
@@ -453,10 +460,7 @@ DropdownGroupBox:AddDropdown("MyMultiDropdown", {
 	end
 })
 
-Options.MyMultiDropdown:SetValue({
-	This = true,
-	is = true,
-})
+Options.MyMultiDropdown:SetValue({ "This", "is" })
 
 -- Dropdown sections + search + multi select
 DropdownGroupBox:AddDropdown("MySectionDropdown", {
@@ -705,14 +709,6 @@ LeftGroupBox:AddButton({
 	Tooltip = "Shows or hides the floating mini window",
 })
 
--- Sub tabs (nested tab box) example
-local SubTabs = LeftGroupBox:AddSubTabbox("Sub tabs")
-local SubTabA = SubTabs:AddTab("Sub Tab A")
-SubTabA:AddLabel("Content inside a sub tab")
-SubTabA:AddToggle("SubTabToggle", { Text = "Sub tab toggle" })
-local SubTabB = SubTabs:AddTab("Sub Tab B")
-SubTabB:AddLabel("More content inside a sub tab")
-
 -- Dependency boxes let us control the visibility of UI elements depending on another UI elements state.
 -- e.g. we have a "Feature Enabled" toggle, and we only want to show that features sliders, dropdowns etc when it's enabled!
 -- Dependency box example:
@@ -782,26 +778,22 @@ Library:OnUnload(function()
 	Library.Unloaded = true
 end)
 
--- UI Settings
+-- UI Settings (original layout: left Menu, left Themes, right configuration)
 local SettingsTab = Tabs["UI Settings"]
-SettingsTab:EnableMiddleColumn()
+local MenuGroup = SettingsTab:AddLeftGroupbox("Menu")
 
--- Left tab box: general menu settings
-local SettingsBox = SettingsTab:AddLeftTabbox("Settings")
-local GeneralTab = SettingsBox:AddTab("General")
-
-GeneralTab:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end })
-GeneralTab:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = true, Callback = function(Value) Library.ShowCustomCursor = Value end })
-GeneralTab:AddDivider()
-GeneralTab:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
-GeneralTab:AddButton("Unload", function() Library:Unload() end)
+MenuGroup:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end })
+MenuGroup:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = true, Callback = function(Value) Library.ShowCustomCursor = Value end })
+MenuGroup:AddDivider()
+MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
+MenuGroup:AddButton("Unload", function() Library:Unload() end)
 
 Library.ToggleKeybind = Options.MenuKeybind -- Allows you to have a custom keybind for the menu
 
 -- Controller support
--- D-pad or left stick moves the focus. A selects. B closes opened frames.
-GeneralTab:AddLabel("Use D-pad or left stick to move, A to select, B to close.")
-GeneralTab:AddLabel("Controller menu key"):AddKeyPicker("ControllerMenuKey", {
+-- D-pad or left stick moves the focus. A selects. B closes opened frames. Y changes a key picker mode.
+MenuGroup:AddLabel("Use D-pad or left stick to move, A to select, B to close, Y to change a key mode.")
+MenuGroup:AddLabel("Controller menu key"):AddKeyPicker("ControllerMenuKey", {
 	Default = Library.ControllerMenuKey,
 	NoUI = true,
 	Text = "Controller menu key",
@@ -809,7 +801,7 @@ GeneralTab:AddLabel("Controller menu key"):AddKeyPicker("ControllerMenuKey", {
 Options.ControllerMenuKey:OnChanged(function()
 	Library.ControllerMenuKey = Options.ControllerMenuKey.Value
 end)
-GeneralTab:AddLabel("Controller bind demo"):AddKeyPicker("ControllerBindDemo", {
+MenuGroup:AddLabel("Controller bind demo"):AddKeyPicker("ControllerBindDemo", {
 	Default = "ButtonX",
 	Text = "Controller bind demo",
 	Callback = function(Value)
@@ -817,88 +809,81 @@ GeneralTab:AddLabel("Controller bind demo"):AddKeyPicker("ControllerBindDemo", {
 	end,
 })
 
--- Middle tab box: themes, colors and UI font
-local ThemesBox = SettingsTab:AddMiddleTabbox("Themes")
-local ThemesTab = ThemesBox:AddTab("Themes")
+if Library.IsMobile then
+	MenuGroup:AddDivider()
+	MenuGroup:AddLabel("Mobile controls")
 
--- Right tab box: mobile controls (shown on mobile only)
-local MobileBox = SettingsTab:AddRightTabbox("Mobile")
-if not Library.IsMobile then
-	MobileBox:SetVisible(false)
+	MenuGroup:AddToggle("MobileLocked", {
+		Text = "Lock / Unlock",
+		Default = Library.MobileConfig.Locked,
+		Callback = function(Value)
+			Library:SetMobileLocked(Value)
+		end,
+	})
+
+	MenuGroup:AddToggle("MobileInvisible", {
+		Text = "Invisible",
+		Default = Library.MobileConfig.Invisible,
+		Callback = function(Value)
+			Library:SetMobileInvisible(Value)
+		end,
+	})
+
+	MenuGroup:AddSlider("MobileWidth", {
+		Text = "Button width",
+		Default = Library.MobileConfig.Width,
+		Min = 24,
+		Max = 200,
+		Rounding = 0,
+		Callback = function(Value)
+			Library:SetMobileButtonSize(Value, nil)
+		end,
+	})
+
+	MenuGroup:AddSlider("MobileHeight", {
+		Text = "Button height",
+		Default = Library.MobileConfig.Height,
+		Min = 16,
+		Max = 120,
+		Rounding = 0,
+		Callback = function(Value)
+			Library:SetMobileButtonSize(nil, Value)
+		end,
+	})
+
+	MenuGroup:AddSlider("MobileTransparency", {
+		Text = "Transparency",
+		Default = Library.MobileConfig.Transparency,
+		Min = 0,
+		Max = 1,
+		Rounding = 2,
+		Callback = function(Value)
+			Library:SetMobileTransparency(Value)
+		end,
+	})
+
+	MenuGroup:AddDropdown("MobileClickMode", {
+		Text = "Toggle mode",
+		Values = { "Once", "Twice", "Hold" },
+		Default = Library.MobileConfig.ClickMode,
+		Callback = function(Value)
+			Library:SetMobileClickMode(Value)
+		end,
+	})
+
+	local HoldBox = MenuGroup:AddDependencyBox()
+	HoldBox:AddDropdown("MobileHoldTime", {
+		Text = "Hold time",
+		Values = { "0.1", "0.25", "0.5", "0.75", "1", "1.5", "2" },
+		Default = tostring(Library.MobileConfig.HoldTime),
+		Callback = function(Value)
+			Library:SetMobileHoldTime(tonumber(Value))
+		end,
+	})
+	HoldBox:SetupDependencies({
+		{ Options.MobileClickMode, "Hold" }
+	})
 end
-
-local MobileTab = MobileBox:AddTab("Mobile")
-
-MobileTab:AddToggle("MobileLocked", {
-	Text = "Lock / Unlock",
-	Default = Library.MobileConfig.Locked,
-	Callback = function(Value)
-		Library:SetMobileLocked(Value)
-	end,
-})
-
-MobileTab:AddToggle("MobileInvisible", {
-	Text = "Invisible",
-	Default = Library.MobileConfig.Invisible,
-	Callback = function(Value)
-		Library:SetMobileInvisible(Value)
-	end,
-})
-
-MobileTab:AddSlider("MobileWidth", {
-	Text = "Button width",
-	Default = Library.MobileConfig.Width,
-	Min = 24,
-	Max = 200,
-	Rounding = 0,
-	Callback = function(Value)
-		Library:SetMobileButtonSize(Value, nil)
-	end,
-})
-
-MobileTab:AddSlider("MobileHeight", {
-	Text = "Button height",
-	Default = Library.MobileConfig.Height,
-	Min = 16,
-	Max = 120,
-	Rounding = 0,
-	Callback = function(Value)
-		Library:SetMobileButtonSize(nil, Value)
-	end,
-})
-
-MobileTab:AddSlider("MobileTransparency", {
-	Text = "Transparency",
-	Default = Library.MobileConfig.Transparency,
-	Min = 0,
-	Max = 1,
-	Rounding = 2,
-	Callback = function(Value)
-		Library:SetMobileTransparency(Value)
-	end,
-})
-
-MobileTab:AddDropdown("MobileClickMode", {
-	Text = "Toggle mode",
-	Values = { "Once", "Twice", "Hold" },
-	Default = Library.MobileConfig.ClickMode,
-	Callback = function(Value)
-		Library:SetMobileClickMode(Value)
-	end,
-})
-
-local HoldBox = MobileTab:AddDependencyBox()
-HoldBox:AddDropdown("MobileHoldTime", {
-	Text = "Hold time",
-	Values = { "0.1", "0.25", "0.5", "0.75", "1", "1.5", "2" },
-	Default = tostring(Library.MobileConfig.HoldTime),
-	Callback = function(Value)
-		Library:SetMobileHoldTime(tonumber(Value))
-	end,
-})
-HoldBox:SetupDependencies({
-	{ Options.MobileClickMode, "Hold" }
-})
 
 -- Addons:
 -- SaveManager (Allows you to have a configuration system)
@@ -921,8 +906,8 @@ SaveManager:SetIgnoreIndexes({ "MenuKeybind", "ControllerMenuKey" })
 ThemeManager:SetFolder("MyScriptHub")
 SaveManager:SetFolder("MyScriptHub/specific-game")
 
--- Builds the theme and font menu in the middle tab box
-ThemeManager:ApplyToGroupbox(ThemesTab)
+-- Builds the theme and font menu on the left side
+ThemeManager:ApplyToTab(SettingsTab)
 
 -- Builds our config menu on the right side of our tab
 SaveManager:BuildConfigSection(SettingsTab)
