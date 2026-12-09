@@ -1,4 +1,4 @@
-local repo = "https://raw.githubusercontent.com/gdsjddudbdhsjdhdidbj865/hstdhhagshsdgahsh233jchbshaiagsgsdtxbbashaghsgvcbcdgvsjgauagvxjhhdhdjcgbbsdujbhdfhsujhahdggfyhdhsb/main/"
+local repo = "https://raw.githubusercontent.com/sickletone/relay-bro/main/"
 
 local Library      = loadstring(game:HttpGet(repo .. "Library.lua"))()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
