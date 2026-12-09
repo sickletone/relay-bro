@@ -235,6 +235,8 @@ LeftGroupBox:AddDivider()
 
 	HideMax will only display the value instead of the value & max value of the slider
 	Compact will do the same thing
+
+	Double click a slider value to type a new value.
 ]]
 LeftGroupBox:AddSlider("MySlider", {
 	Text = "This is my slider!",
@@ -299,6 +301,19 @@ LeftGroupBox:AddSubSlider("MySubSlider", {
 
 	Callback = function(Value)
 		print("[cb] Sub slider changed", Value)
+	end,
+})
+
+-- Vertical sub-slider
+LeftGroupBox:AddSubSlider("MyVerticalSubSlider", {
+	Orientation = "Vertical",
+	Sliders = {
+		{ Text = "Top value", Default = 25, Min = 0, Max = 100, Rounding = 0 },
+		{ Text = "Bottom value", Default = 75, Min = 0, Max = 100, Rounding = 0 },
+	},
+
+	Callback = function(Value)
+		print("[cb] Vertical sub slider changed", Value)
 	end,
 })
 
@@ -783,6 +798,25 @@ GeneralTab:AddButton("Unload", function() Library:Unload() end)
 
 Library.ToggleKeybind = Options.MenuKeybind -- Allows you to have a custom keybind for the menu
 
+-- Controller support
+-- D-pad or left stick moves the focus. A selects. B closes opened frames.
+GeneralTab:AddLabel("Use D-pad or left stick to move, A to select, B to close.")
+GeneralTab:AddLabel("Controller menu key"):AddKeyPicker("ControllerMenuKey", {
+	Default = Library.ControllerMenuKey,
+	NoUI = true,
+	Text = "Controller menu key",
+})
+Options.ControllerMenuKey:OnChanged(function()
+	Library.ControllerMenuKey = Options.ControllerMenuKey.Value
+end)
+GeneralTab:AddLabel("Controller bind demo"):AddKeyPicker("ControllerBindDemo", {
+	Default = "ButtonX",
+	Text = "Controller bind demo",
+	Callback = function(Value)
+		print("[cb] Controller bind clicked!", Value)
+	end,
+})
+
 -- Middle tab box: themes, colors and UI font
 local ThemesBox = SettingsTab:AddMiddleTabbox("Themes")
 local ThemesTab = ThemesBox:AddTab("Themes")
@@ -879,7 +913,7 @@ SaveManager:IgnoreThemeSettings()
 
 -- Adds our MenuKeybind to the ignore list
 -- (do you want each config to have a different menu key? probably not.)
-SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+SaveManager:SetIgnoreIndexes({ "MenuKeybind", "ControllerMenuKey" })
 
 -- use case for doing it this way:
 -- a script hub could have themes in a global folder
