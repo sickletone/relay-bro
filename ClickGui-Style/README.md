@@ -1,15 +1,13 @@
 # ClickGUI-Style
 
-A styling addon for the existing `Library.lua` fork. It uses the library's palette, registry, corner radius and element APIs. It does not replace or fork the library.
+A standalone ClickGUI-styled build of the same UI library, plus an optional live style addon.
 
 ## Usage
 
-```lua
-local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
-local ClickGUI = loadstring(game:HttpGet(repo .. "ClickGui-Style/Theme.lua"))()
+Load the library in this folder directly:
 
-ClickGUI:SetLibrary(Library)
-ClickGUI:Apply()
+```lua
+local Library = loadstring(game:HttpGet(repo .. "ClickGui-Style/Library.lua"))()
 
 local Window = Library:CreateWindow({ Title = "Menu", AutoShow = true })
 local Tab = Window:AddTab("Main")
@@ -17,7 +15,17 @@ local Group = Tab:AddLeftGroupbox("Features")
 Group:AddToggle("Example", { Text = "Example toggle" })
 ```
 
-Load `Library.lua` once. Load `Theme.lua` from the `ClickGui-Style` folder. Then call `SetLibrary` and `Apply`.
+This `Library.lua` has the ClickGUI palette, 2 px corners, 13 px text, 6 px scrollbars and blur already set. Do not load the root `Library.lua` at the same time.
+
+## Optional live style addon
+
+```lua
+local ClickGUI = loadstring(game:HttpGet(repo .. "ClickGui-Style/Theme.lua"))()
+ClickGUI:SetLibrary(Library)
+ClickGUI:Apply()
+```
+
+Load the library in `ClickGui-Style/Library.lua` first. `Theme.lua` adds live accent, density and reapply controls.
 
 ## Theme table
 

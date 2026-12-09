@@ -1,9 +1,10 @@
 local repo = "https://raw.githubusercontent.com/sickletone/relay-bro/main/"
 
-local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+-- This is the standalone ClickGUI-styled library. Load this instead of the root Library.lua.
+local Library = loadstring(game:HttpGet(repo .. "ClickGui-Style/Library.lua"))()
 local ClickGUI = loadstring(game:HttpGet(repo .. "ClickGui-Style/Theme.lua"))()
 
--- Connect the addon to the normal library. Do not load a second library.
+-- The style is built into this Library.lua. Theme.lua adds optional live controls.
 ClickGUI:SetLibrary(Library)
 
 -- Override any style value before Apply. Every field is optional.
