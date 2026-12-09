@@ -24,8 +24,10 @@ Library:SetNotifyConfig({
 	Vertical = "Top", -- Top, Bottom
 	PositionX = 8,
 	PositionY = 42,
-	Width = 280,
+	MinWidth = 120,
+	MaxWidth = 420,
 	Transparency = 0,
+	-- Width is automatic by default. Set Width = 280 to force a fixed width.
 })
 
 local Window = Library:CreateWindow({
@@ -858,7 +860,7 @@ local SettingsTab = Tabs["UI Settings"]
 local MenuGroup = SettingsTab:AddLeftGroupbox("Menu")
 
 MenuGroup:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end })
-MenuGroup:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = true, Callback = function(Value) Library.ShowCustomCursor = Value end })
+MenuGroup:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = Library.ShowCustomCursor ~= false, Callback = function(Value) Library.ShowCustomCursor = Value end })
 MenuGroup:AddDivider()
 MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
 MenuGroup:AddButton("Unload", function() Library:Unload() end)

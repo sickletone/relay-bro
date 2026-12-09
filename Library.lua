@@ -99,6 +99,7 @@ local Library = {
     WireframeDrag = true;
     UseBlur = false;
     BlurSize = 15;
+    ShowCustomCursor = true;
 
     KeybindMode = 'All';
 
@@ -109,7 +110,8 @@ local Library = {
         BarSide   = 'Left';
         PositionX = 0;
         PositionY = 40;
-        Width = 300;
+        MinWidth = 120;
+        MaxWidth = 420;
         Transparency = 0;
     };
 
@@ -233,7 +235,9 @@ function Library:SetFont(Font)
     for _, Root in next, Roots do
         for _, Descendant in next, Root:GetDescendants() do
             if Descendant:IsA('TextLabel') or Descendant:IsA('TextBox') or Descendant:IsA('TextButton') then
-                Descendant.Font = NewFont
+                if not Descendant:GetAttribute('LibraryIcon') then
+                    Descendant.Font = NewFont
+                end
             end
         end
     end
@@ -693,6 +697,8 @@ function Library:SetIcon(Object, Name, Fallback)
         return false
     end
 
+    Object:SetAttribute('LibraryIcon', Name)
+
     if not Library.Icons.Loaded then
         Library:LoadIcons()
     end
@@ -730,6 +736,7 @@ function Library:CreateIcon(Name, Properties, Fallback)
         ZIndex = 8;
     })
     Library:AddToRegistry(Icon, { TextColor3 = 'FontColor' });
+    Icon:SetAttribute('LibraryIcon', Name);
     Library:Create(Icon, Properties or {});
     task.spawn(function()
         Library:SetIcon(Icon, Name, Fallback)
@@ -3282,7 +3289,7 @@ do
             ZIndex = 7;
             Parent = Plot;
         });
-        local SampleCount = math.clamp(math.floor(Info.Samples or 120), 48, 200)
+        local SampleCount = math.clamp(math.floor(Info.Samples or 240), 96, 320)
         local FillBars = {}
         for Index = 1, SampleCount do
             local Bar = Library:Create('Frame', {
@@ -3292,6 +3299,10 @@ do
                 ZIndex = 7;
                 Parent = Fill;
             });
+            local BarCorner = Bar:FindFirstChildOfClass('UICorner')
+            if BarCorner then
+                BarCorner:Destroy()
+            end
             Library:AddToRegistry(Bar, {
                 BackgroundColor3 = function()
                     return Library.AccentColor:Lerp(Library.BackgroundColor, 0.45)
@@ -3300,13 +3311,14 @@ do
             FillBars[Index] = Bar
         end
 
+        local CurveSegments = math.clamp(math.floor(Info.CurveSegments or 96), 24, 160)
         local Handles, Lines = {}, {}
-        for Index = 1, PointCount - 1 do
+        for Index = 1, CurveSegments do
             local Line = Library:Create('Frame', {
                 BackgroundColor3 = Library.AccentColor;
                 BorderSizePixel = 0;
                 AnchorPoint = Vector2.new(0.5, 0.5);
-                Size = UDim2.fromOffset(1, 2);
+                Size = UDim2.fromOffset(2, 2);
                 ZIndex = 9;
                 Parent = Plot;
             });
@@ -3339,13 +3351,64 @@ do
             Curve.Value[Index] = math.clamp(tonumber(Value) or Curve.Min, Curve.Min, Curve.Max)
         end
 
-        local function NormalizedAt(T)
+        local function BuildSampler()
+            local Values, Deltas, Slopes = {}, {}, {}
+            for Index = 1, PointCount do
+                Values[Index] = Normalize(Curve.Value[Index])
+            end
+
+            for Index = 1, PointCount - 1 do
+                Deltas[Index] = Values[Index + 1] - Values[Index]
+            end
+
+            Slopes[1] = Deltas[1]
+            Slopes[PointCount] = Deltas[PointCount - 1]
+            for Index = 2, PointCount - 1 do
+                if Deltas[Index - 1] * Deltas[Index] <= 0 then
+                    Slopes[Index] = 0
+                else
+                    Slopes[Index] = (Deltas[Index - 1] + Deltas[Index]) / 2
+                end
+            end
+
+            for Index = 1, PointCount - 1 do
+                local Delta = Deltas[Index]
+                if Delta == 0 then
+                    Slopes[Index] = 0
+                    Slopes[Index + 1] = 0
+                else
+                    local A = Slopes[Index] / Delta
+                    local B = Slopes[Index + 1] / Delta
+                    local Sum = A * A + B * B
+                    if Sum > 9 then
+                        local Scale = 3 / math.sqrt(Sum)
+                        Slopes[Index] = Scale * A * Delta
+                        Slopes[Index + 1] = Scale * B * Delta
+                    end
+                end
+            end
+
+            return Values, Slopes
+        end
+
+        local function SampleAt(Values, Slopes, T)
+            if PointCount == 2 then
+                local Alpha = math.clamp(T, 0, 1)
+                return Values[1] + (Values[2] - Values[1]) * Alpha
+            end
+
             local Scaled = math.clamp(T, 0, 1) * (PointCount - 1)
-            local Segment = math.clamp(math.floor(Scaled) + 1, 1, PointCount - 1)
-            local Alpha = Scaled - (Segment - 1)
-            local Start = Normalize(Curve.Value[Segment])
-            local Finish = Normalize(Curve.Value[Segment + 1])
-            return Start + (Finish - Start) * Alpha
+            local Segment = math.clamp(math.floor(Scaled), 0, PointCount - 2)
+            local Alpha = Scaled - Segment
+            local P1, P2 = Values[Segment + 1], Values[Segment + 2]
+            local M1, M2 = Slopes[Segment + 1], Slopes[Segment + 2]
+            local A2 = Alpha * Alpha
+            local A3 = A2 * Alpha
+            local Value = (2 * A3 - 3 * A2 + 1) * P1
+                + (A3 - 2 * A2 + Alpha) * M1
+                + (-2 * A3 + 3 * A2) * P2
+                + (A3 - A2) * M2
+            return math.clamp(Value, 0, 1)
         end
 
         local function GetHandleSize()
@@ -3368,7 +3431,8 @@ do
             local Pad = GetPadding()
             local DrawWidth = math.max(Width - Pad * 2, 1)
             local DrawHeight = math.max(Height - Pad * 2, 1)
-            local LineThickness = math.clamp(MinSide * 0.014, 1, 2)
+            local LineThickness = math.clamp(MinSide * 0.014, 1.5, 2.5)
+            local Values, Slopes = BuildSampler()
             local Points = {}
 
             for Index = 1, PointCount do
@@ -3387,18 +3451,21 @@ do
             end
 
             for Index = 1, #Lines do
-                local A, B = Points[Index], Points[Index + 1]
+                local T1 = (Index - 1) / #Lines
+                local T2 = Index / #Lines
+                local A = Vector2.new(Pad + T1 * DrawWidth, Pad + (1 - SampleAt(Values, Slopes, T1)) * DrawHeight)
+                local B = Vector2.new(Pad + T2 * DrawWidth, Pad + (1 - SampleAt(Values, Slopes, T2)) * DrawHeight)
                 local Delta = B - A
                 local Line = Lines[Index]
                 Line.Position = UDim2.fromOffset((A.X + B.X) / 2, (A.Y + B.Y) / 2)
-                Line.Size = UDim2.fromOffset(math.max(Delta.Magnitude, 1), LineThickness)
+                Line.Size = UDim2.fromOffset(math.max(Delta.Magnitude + LineThickness, 1), LineThickness)
                 Line.Rotation = math.deg(math.atan2(Delta.Y, Delta.X))
             end
 
             local BarWidth = math.max(math.ceil(DrawWidth / SampleCount) + 1, 1)
             for Index = 1, SampleCount do
                 local T = (Index - 1) / (SampleCount - 1)
-                local Y = Pad + (1 - NormalizedAt(T)) * DrawHeight
+                local Y = Pad + (1 - SampleAt(Values, Slopes, T)) * DrawHeight
                 local Bar = FillBars[Index]
                 Bar.Position = UDim2.fromOffset(Pad + math.min(T * DrawWidth, math.max(DrawWidth - 1, 0)), Y)
                 Bar.Size = UDim2.fromOffset(BarWidth, math.max(Height - Y, 0))
@@ -4538,6 +4605,7 @@ function Library:CreatePopupButton(Anchor, Config)
         ZIndex = 9;
         Parent = Anchor;
     })
+    Gear:SetAttribute('LibraryIcon', Config.Icon or 'settings')
     Library:AddToRegistry(Gear, { TextColor3 = 'FontColor' })
 
     task.spawn(function()
@@ -4563,11 +4631,23 @@ end
 function Library:CreateMiniWindow(Config)
     Config = Config or {}
     local Mini = { Type = 'MiniWindow'; Title = Config.Title or 'Window' }
+    local MiniSize = Config.Size or UDim2.fromOffset(210, 60)
+    local MiniPosition = Config.Position or UDim2.fromOffset(220, 120)
+
+    if InputService.TouchEnabled and MiniPosition.X.Scale == 0 and MiniPosition.Y.Scale == 0 then
+        local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+        local MaxX = math.max(8, Viewport.X - MiniSize.X.Offset - 8)
+        local MaxY = math.max(8, Viewport.Y - MiniSize.Y.Offset - 8)
+        MiniPosition = UDim2.fromOffset(
+            math.clamp(MiniPosition.X.Offset, 8, MaxX),
+            math.clamp(MiniPosition.Y.Offset, 8, MaxY)
+        )
+    end
 
     local Outer = Library:Create('Frame', {
         BackgroundColor3 = Color3.new(0, 0, 0);
-        Position = Config.Position or UDim2.fromOffset(220, 120);
-        Size = Config.Size or UDim2.fromOffset(210, 60);
+        Position = MiniPosition;
+        Size = MiniSize;
         Visible = Config.Visible ~= false;
         ZIndex = Config.ZIndex or 50;
         Parent = ScreenGui;
@@ -4631,7 +4711,7 @@ function Library:CreateMiniWindow(Config)
     })
 
     function Mini:Resize()
-        Outer.Size = UDim2.new(0, Outer.Size.X.Offset, 0, 22 + Layout.AbsoluteContentSize.Y + 8)
+        Outer.Size = UDim2.new(0, Outer.Size.X.Offset, 0, math.max(22 + Layout.AbsoluteContentSize.Y + 8, 34))
     end
 
     Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
@@ -4643,13 +4723,18 @@ function Library:CreateMiniWindow(Config)
         TitleLabel.Text = Title
     end
     function Mini:Show()
+        Mini:Resize()
         Outer.Visible = true
     end
     function Mini:Hide()
         Outer.Visible = false
     end
     function Mini:Toggle()
-        Outer.Visible = not Outer.Visible
+        if Outer.Visible then
+            Mini:Hide()
+        else
+            Mini:Show()
+        end
     end
     function Mini:Destroy()
         Outer:Destroy()
@@ -4683,7 +4768,7 @@ do
     Library.NotificationArea = Library:Create('Frame', {
         BackgroundTransparency = 1;
         Position = UDim2.new(0, Library.NotifyConfig.PositionX, 0, Library.NotifyConfig.PositionY);
-        Size = UDim2.new(0, Library.NotifyConfig.Width or 300, 1, -Library.NotifyConfig.PositionY);
+        Size = UDim2.new(0, Library.NotifyConfig.Width or Library.NotifyConfig.MaxWidth or 420, 1, -Library.NotifyConfig.PositionY);
         ZIndex = 100;
         Parent = ScreenGui;
     });
@@ -4698,7 +4783,7 @@ do
         local area = Library.NotificationArea
         local layout = Library.NotifLayout
 
-        area.Size = UDim2.new(0, cfg.Width or 300, 1, -cfg.PositionY)
+        area.Size = UDim2.new(0, cfg.Width or cfg.MaxWidth or 420, 1, -cfg.PositionY)
 
         local align = cfg.Alignment or 'Left'
         if align == 'Left' then
@@ -4718,7 +4803,7 @@ do
         if cfg.Vertical == 'Bottom' then
             area.AnchorPoint = Vector2.new(area.AnchorPoint.X, 1)
             area.Position = UDim2.new(area.Position.X.Scale, area.Position.X.Offset, 1, -cfg.PositionY)
-            area.Size = UDim2.new(0, cfg.Width or 300, 1, -cfg.PositionY)
+            area.Size = UDim2.new(0, cfg.Width or cfg.MaxWidth or 420, 1, -cfg.PositionY)
             layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
         else
             layout.VerticalAlignment = Enum.VerticalAlignment.Top
@@ -5000,10 +5085,12 @@ function Library:Notify(Text, Time)
     Library:AddToRegistry(AccentBar, {
         BackgroundColor3 = 'AccentColor';
     }, true);
-    local finalWidth = cfg.Width or (XSize + 8 + 4)
-    if not cfg.Width and (barSide == 'Left' or barSide == 'Right') then
-        finalWidth = finalWidth + BAR_THIN
-    end
+    local barExtra = (barSide == 'Left' or barSide == 'Right') and BAR_THIN or 0
+    local minWidth = math.max(tonumber(cfg.MinWidth) or 120, 1)
+    local maxWidth = math.max(tonumber(cfg.MaxWidth) or 420, minWidth)
+    local fixedWidth = tonumber(cfg.Width)
+    local finalWidth = fixedWidth and math.max(fixedWidth, minWidth)
+        or math.ceil(math.clamp(XSize + 12 + barExtra, minWidth, maxWidth))
     pcall(NotifyOuter.TweenSize, NotifyOuter,
         UDim2.new(0, finalWidth, 0, YSize), 'Out', 'Quad', 0.4, true);
     task.spawn(function()
@@ -5067,6 +5154,7 @@ function Library:CreateWindow(...)
     end
 
     if type(Config.Title) ~= 'string' then Config.Title = 'No title' end
+    if type(Config.ShowCustomCursor) == 'boolean' then Library.ShowCustomCursor = Config.ShowCustomCursor end
     if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 0 end
     if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.2 end
 
@@ -5969,7 +6057,7 @@ function Library:CreateWindow(...)
         if not Library.Toggled then
             Library:CloseOpenedFrames()
         end
-        if Library.Toggled then
+        if Library.Toggled and Library.UseCustomCursor ~= false and Library.ShowCustomCursor ~= false then
             task.spawn(function()
                 local State = InputService.MouseIconEnabled;
 
@@ -5984,7 +6072,7 @@ function Library:CreateWindow(...)
                 CursorOutline.Color = Color3.new(0, 0, 0);
                 CursorOutline.Visible = true;
 
-                while Library.Toggled and ScreenGui.Parent do
+                while Library.Toggled and Library.UseCustomCursor ~= false and Library.ShowCustomCursor ~= false and ScreenGui.Parent do
                     InputService.MouseIconEnabled = false;
 
                     local mPos = InputService:GetMouseLocation();
