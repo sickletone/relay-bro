@@ -42,7 +42,7 @@ local Library = {
     FontColor = Color3.fromRGB(255, 255, 255);
     MainColor = Color3.fromRGB(28, 28, 28);
     BackgroundColor = Color3.fromRGB(20, 20, 20);
-    AccentColor = Color3.fromRGB(255, 255, 255);
+    AccentColor = Color3.fromRGB(255, 167, 217);
     OutlineColor = Color3.fromRGB(50, 50, 50);
     RiskColor = Color3.fromRGB(255, 50, 50),
 
@@ -810,7 +810,7 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
             local Wireframe = nil
             local ChangedConn, EndedConn
 
-            ChangedConn = InputService.InputChanged:Connect(function(Change)
+            ChangedConn = Library:TrackedConnect(InputService.InputChanged, function(Change)
                 if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                     local Delta = Change.Position - DragStart
                     
@@ -851,7 +851,7 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
                 end
             end)
 
-            EndedConn = InputService.InputEnded:Connect(function(EndInput)
+            EndedConn = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
                 if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
                     Dragging = false
                     ChangedConn:Disconnect()
@@ -912,7 +912,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
         Tooltip.Position = UDim2.fromOffset(Mouse.X + 15, Mouse.Y + 12)
         Tooltip.Visible = true
 
-        while IsHovering do
+        while IsHovering and Tooltip.Parent do
             RunService.Heartbeat:Wait()
             Tooltip.Position = UDim2.fromOffset(Mouse.X + 15, Mouse.Y + 12)
         end
@@ -1044,23 +1044,114 @@ function Library:GiveSignal(Signal)
     table.insert(Library.Signals, Signal)
 end
 
-function Library:Unload()
-    for Idx = #Library.Signals, 1, -1 do
-        local Connection = table.remove(Library.Signals, Idx)
-        Connection:Disconnect()
+function Library:TrackedConnect(Signal, Callback)
+    for Index = #Library.Signals, 1, -1 do
+        if not Library.Signals[Index].Connected then
+            table.remove(Library.Signals, Index)
+        end
     end
+
+    local Connection = Signal:Connect(Callback)
+    table.insert(Library.Signals, Connection)
+    return Connection
+end
+
+function Library:Unload()
+    if Library.Unloaded then
+        return
+    end
+
+    Library.Unloaded = true
+    Library.Toggled = false
+    Library.ShowCustomCursor = false
+    Library.UseCustomCursor = false
+    Library.Controller.Focused = nil
+    Library.Controller.Picking = false
+    Library.Controller.NavCooldown = 0
 
     if Library.OnUnload then
-        Library.OnUnload()
-    end
-    
-    if Library.BlurEffect then
-        Library.BlurEffect:Destroy()
+        pcall(Library.OnUnload)
+        Library.OnUnload = nil
     end
 
-    ScreenGui:Destroy()
+    pcall(function()
+        InputService.MouseIconEnabled = true
+    end)
+
+    for Idx = #Library.Signals, 1, -1 do
+        local Connection = table.remove(Library.Signals, Idx)
+        pcall(function()
+            Connection:Disconnect()
+        end)
+    end
+    Library.Signals = {}
+
+    for _, Popup in next, Library.Popups or {} do
+        pcall(function()
+            Popup:Hide()
+        end)
+    end
+
+    if Library.BlurEffect then
+        Library.BlurEffect.Enabled = false
+        Library.BlurEffect.Size = 0
+        Library.BlurEffect:Destroy()
+        Library.BlurEffect = nil
+    end
+
+    if Library.MobileGui then
+        Library.MobileGui:Destroy()
+        Library.MobileGui = nil
+    end
     if Library.PopupGui then
         Library.PopupGui:Destroy()
+        Library.PopupGui = nil
+    end
+    ScreenGui:Destroy()
+
+    Library.ScreenGui = nil
+    Library.Watermark = nil
+    Library.WatermarkText = nil
+    Library.KeybindFrame = nil
+    Library.KeybindContainer = nil
+    Library.NotificationArea = nil
+    Library.NotifLayout = nil
+    Library.UpdateNotifAlignment = nil
+    Library.RefreshKeybinds = nil
+    Library.ApplyMobileVisuals = nil
+    Library.MobileButtons = {}
+    Library.MobileLockButton = nil
+    Library.MobileConfig.Positions = {}
+    Library.TabButtonList = {}
+    Library.Focusables = {}
+    Library.Popups = {}
+    Library.OpenedFrames = {}
+    Library.DependencyBoxes = {}
+    Library.Registry = {}
+    Library.RegistryMap = {}
+    Library.HudRegistry = {}
+    Library.KeyPickerList = {}
+    Library.CurrentRainbowColor = nil
+    Library.CurrentRainbowHue = nil
+    Library.ToggleKeybind = nil
+    Library.Icons.Module = nil
+    Library.Icons.Loaded = false
+
+    for Key in next, Toggles do
+        Toggles[Key] = nil
+    end
+    for Key in next, Options do
+        Options[Key] = nil
+    end
+
+    if getgenv().Library == Library then
+        getgenv().Library = nil
+    end
+    if getgenv().Options == Options then
+        getgenv().Options = nil
+    end
+    if getgenv().Toggles == Toggles then
+        getgenv().Toggles = nil
     end
 end
 
@@ -1592,14 +1683,14 @@ do
 
                 UpdateColor(Input.Position.X, Input.Position.Y)
 
-                local ChangedConn = InputService.InputChanged:Connect(function(Change)
+                local ChangedConn = Library:TrackedConnect(InputService.InputChanged, function(Change)
                     if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                         UpdateColor(Change.Position.X, Change.Position.Y)
                     end
                 end)
 
                 local EndedConn
-                EndedConn = InputService.InputEnded:Connect(function(EndInput)
+                EndedConn = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
                     if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
                         ChangedConn:Disconnect()
                         EndedConn:Disconnect()
@@ -1621,14 +1712,14 @@ do
 
                 UpdateHue(Input.Position.Y)
 
-                local ChangedConn = InputService.InputChanged:Connect(function(Change)
+                local ChangedConn = Library:TrackedConnect(InputService.InputChanged, function(Change)
                     if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                         UpdateHue(Change.Position.Y)
                     end
                 end)
 
                 local EndedConn
-                EndedConn = InputService.InputEnded:Connect(function(EndInput)
+                EndedConn = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
                     if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
                         ChangedConn:Disconnect()
                         EndedConn:Disconnect()
@@ -1665,14 +1756,14 @@ do
 
                     UpdateAlpha(Input.Position.X)
 
-                    local ChangedConn = InputService.InputChanged:Connect(function(Change)
+                    local ChangedConn = Library:TrackedConnect(InputService.InputChanged, function(Change)
                         if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                             UpdateAlpha(Change.Position.X)
                         end
                     end)
 
                     local EndedConn
-                    EndedConn = InputService.InputEnded:Connect(function(EndInput)
+                    EndedConn = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
                         if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
                             ChangedConn:Disconnect()
                             EndedConn:Disconnect()
@@ -2030,7 +2121,7 @@ do
                     return
                 end
 
-                CaptureEvent = InputService.InputBegan:Connect(function(Input)
+                CaptureEvent = Library:TrackedConnect(InputService.InputBegan, function(Input)
                     local Key = Library:GetInputKeyName(Input);
                     if not Key then
                         return;
@@ -3170,14 +3261,14 @@ do
 
                 UpdateSlider(Input.Position.X)
 
-                local ChangedConn = InputService.InputChanged:Connect(function(Change)
+                local ChangedConn = Library:TrackedConnect(InputService.InputChanged, function(Change)
                     if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                         UpdateSlider(Change.Position.X)
                     end
                 end)
 
                 local EndedConn
-                EndedConn = InputService.InputEnded:Connect(function(EndInput)
+                EndedConn = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
                     if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
                         ChangedConn:Disconnect()
                         EndedConn:Disconnect()
@@ -3629,14 +3720,14 @@ do
 
                 Apply(Input.Position.Y)
 
-                local ChangedConn = InputService.InputChanged:Connect(function(Change)
+                local ChangedConn = Library:TrackedConnect(InputService.InputChanged, function(Change)
                     if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                         Apply(Change.Position.Y)
                     end
                 end)
 
                 local EndedConn
-                EndedConn = InputService.InputEnded:Connect(function(EndInput)
+                EndedConn = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
                     if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
                         ChangedConn:Disconnect()
                         EndedConn:Disconnect()
@@ -4234,7 +4325,7 @@ do
                 end
             end;
         })
-        InputService.InputBegan:Connect(function(Input)
+        Library:TrackedConnect(InputService.InputBegan, function(Input)
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 local AbsPos, AbsSize = ListOuter.AbsolutePosition, ListOuter.AbsoluteSize;
 
@@ -4711,7 +4802,7 @@ function Library:CreatePopup(Config)
         Library:SafeCallback(Config.Builder, Popup)
     end
 
-    InputService.InputBegan:Connect(function(Input)
+    Library:TrackedConnect(InputService.InputBegan, function(Input)
         if not Outer.Visible then
             return
         end
@@ -4964,10 +5055,18 @@ function Library:RefreshKeybinds()
 end
 
 function Library:SetWatermarkVisibility(Bool)
+    if Library.Unloaded or not Library.Watermark then
+        return
+    end
+
     Library.Watermark.Visible = Bool;
 end;
 
 function Library:SetWatermark(Text)
+    if Library.Unloaded or not Library.Watermark then
+        return
+    end
+
     local X, Y = Library:GetTextBounds(Text, Library.Font, Library.FontSize);
     Library.Watermark.Size = UDim2.new(0, X + 15, 0, (Y * 1.5) + 3);
     Library:SetWatermarkVisibility(true)
@@ -4975,6 +5074,10 @@ function Library:SetWatermark(Text)
     Library.WatermarkText.Text = Text;
 end;
 function Library:Notify(Text, Time)
+    if Library.Unloaded then
+        return
+    end
+
     if Library.SilentLoad or Library.NotificationsSuppressed or Library.NotifyConfig.Enabled == false then
         return
     end
@@ -5151,6 +5254,10 @@ function Library:SetAutoLoad(Value, Source)
 end
 
 function Library:CreateWindow(...)
+    if Library.Unloaded then
+        return
+    end
+
     local Arguments = { ... }
     local Config = { AnchorPoint = Vector2.zero }
 
@@ -6059,6 +6166,10 @@ function Library:CreateWindow(...)
         Parent = ScreenGui;
     });
     function Library:Toggle()
+        if Library.Unloaded then
+            return
+        end
+
         Library.Toggled = not Library.Toggled;
         ModalElement.Modal = Library.Toggled;
         Outer.Visible = Library.Toggled;
@@ -6080,7 +6191,7 @@ function Library:CreateWindow(...)
                 CursorOutline.Color = Color3.new(0, 0, 0);
                 CursorOutline.Visible = true;
 
-                while Library.Toggled and Library.UseCustomCursor ~= false and Library.ShowCustomCursor ~= false and ScreenGui.Parent do
+                while not Library.Unloaded and Library.Toggled and Library.UseCustomCursor ~= false and Library.ShowCustomCursor ~= false and ScreenGui.Parent do
                     InputService.MouseIconEnabled = false;
 
                     local mPos = InputService:GetMouseLocation();
@@ -6097,7 +6208,7 @@ function Library:CreateWindow(...)
                     RenderStepped:Wait();
                 end;
 
-                InputService.MouseIconEnabled = State;
+                InputService.MouseIconEnabled = Library.Unloaded and true or State;
 
                 Cursor:Remove();
                 CursorOutline:Remove();
@@ -6177,8 +6288,8 @@ local function OnPlayerChange()
     end;
 end;
 
-Players.PlayerAdded:Connect(OnPlayerChange);
-Players.PlayerRemoving:Connect(OnPlayerChange);
+Library:TrackedConnect(Players.PlayerAdded, OnPlayerChange);
+Library:TrackedConnect(Players.PlayerRemoving, OnPlayerChange);
 
 function Library:RefreshMobileButtons()
     if Library.ApplyMobileVisuals then
@@ -6390,7 +6501,7 @@ if InputService.TouchEnabled then
                 local Token = {}
                 HoldToken = Token
                 task.delay(Library.MobileConfig.HoldTime, function()
-                    if Holding and not HasMoved and HoldToken == Token and Library.MobileConfig.ClickMode == 'Hold' then
+                    if not Library.Unloaded and Holding and not HasMoved and HoldToken == Token and Library.MobileConfig.ClickMode == 'Hold' then
                         HoldToken = nil
                         ClickAction()
                     end
@@ -6434,7 +6545,7 @@ if InputService.TouchEnabled then
             end
         end)
 
-        InputService.InputChanged:Connect(function(Input)
+        Library:TrackedConnect(InputService.InputChanged, function(Input)
             if Input == DragInput and Dragging then
                 local Delta = Input.Position - DragStart
                 if Delta.Magnitude > 3 then

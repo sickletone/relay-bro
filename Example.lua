@@ -7,7 +7,7 @@ local SaveManager  = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))(
 local Options = getgenv().Options
 local Toggles = getgenv().Toggles
 
-Library.AccentColor = Color3.fromRGB(255, 255, 255) -- Default accent color
+Library.AccentColor = Color3.fromRGB(255, 167, 217) -- Default accent color
 Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
 
 Library.ShowToggleFrameInKeybinds = true -- Make toggle keybinds work inside the keybinds UI (aka adds a toggle to the UI). Good for mobile users (Default value = true)
@@ -870,8 +870,15 @@ local WatermarkConnection = game:GetService("RunService").RenderStepped:Connect(
 	end
 end);
 
+local ControllerConnection
+
 Library:OnUnload(function()
 	WatermarkConnection:Disconnect()
+
+	if ControllerConnection then
+		ControllerConnection:Disconnect()
+		ControllerConnection = nil
+	end
 
 	print("Unloaded!")
 	Library.Unloaded = true
@@ -918,7 +925,7 @@ local function BuildControllerGroup()
 end
 
 BuildControllerGroup()
-game:GetService("UserInputService").GamepadConnected:Connect(BuildControllerGroup)
+ControllerConnection = game:GetService("UserInputService").GamepadConnected:Connect(BuildControllerGroup)
 
 local LoadGroup = SettingsTab:AddLeftGroupbox("Load")
 local AutoLoadSource = [[loadstring(game:HttpGet("]] .. repo .. [[Example.lua"))()]]
