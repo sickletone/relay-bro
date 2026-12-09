@@ -39,12 +39,12 @@ local Library = {
 
     HudRegistry = {};
 
-    FontColor = Color3.fromRGB(242, 246, 242);
-    MainColor = Color3.fromRGB(14, 16, 20);
-    BackgroundColor = Color3.fromRGB(8, 9, 12);
-    AccentColor = Color3.fromRGB(96, 226, 150);
-    OutlineColor = Color3.fromRGB(33, 37, 44);
-    RiskColor = Color3.fromRGB(255, 82, 92),
+    FontColor = Color3.fromRGB(238, 241, 246);
+    MainColor = Color3.fromRGB(23, 26, 32);
+    BackgroundColor = Color3.fromRGB(15, 17, 21);
+    AccentColor = Color3.fromRGB(91, 156, 255);
+    OutlineColor = Color3.fromRGB(43, 48, 58);
+    RiskColor = Color3.fromRGB(242, 90, 90),
 
     Black = Color3.new(0, 0, 0);
 
@@ -97,8 +97,9 @@ local Library = {
 
     Toggled = false;
     WireframeDrag = true;
-    UseBlur = true;
-    BlurSize = 12;
+    UseBlur = false;
+    BlurSize = 0;
+    UseCustomCursor = false;
 
     KeybindMode = 'All';
 
@@ -5642,10 +5643,11 @@ function Library:CreateWindow(...)
             }
             SubTab.Page, SubTab.Sides = CreateSubPage()
 
+            local NameWidth = Library:GetTextBounds(Name, Library.Font, Library.FontSize)
             local Button = Library:Create('Frame', {
                 BackgroundColor3 = Library.MainColor;
                 BorderSizePixel = 0;
-                Size = UDim2.fromOffset(Library:GetTextBounds(Name, Library.Font, Library.FontSize).X + 16, 18);
+                Size = UDim2.fromOffset(NameWidth + 16, 18);
                 ZIndex = 5;
                 Parent = SubTabButtons;
             })
@@ -5968,7 +5970,7 @@ function Library:CreateWindow(...)
         if not Library.Toggled then
             Library:CloseOpenedFrames()
         end
-        if Library.Toggled then
+        if Library.Toggled and Library.UseCustomCursor ~= false then
             task.spawn(function()
                 local State = InputService.MouseIconEnabled;
 

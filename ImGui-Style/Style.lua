@@ -1,16 +1,16 @@
-local ClickGUI = {}
+local ImGuiStyle = {}
 
-ClickGUI.Library = nil
-ClickGUI.Groupbox = nil
+ImGuiStyle.Library = nil
+ImGuiStyle.Groupbox = nil
 
-ClickGUI.Theme = {
-	Name = 'ClickGUI',
-	BackgroundColor = Color3.fromRGB(8, 9, 12),
-	MainColor = Color3.fromRGB(14, 16, 20),
-	AccentColor = Color3.fromRGB(96, 226, 150),
-	OutlineColor = Color3.fromRGB(33, 37, 44),
-	FontColor = Color3.fromRGB(242, 246, 242),
-	RiskColor = Color3.fromRGB(255, 82, 92),
+ImGuiStyle.Theme = {
+	Name = 'ImGui',
+	BackgroundColor = Color3.fromRGB(15, 17, 21),
+	MainColor = Color3.fromRGB(23, 26, 32),
+	AccentColor = Color3.fromRGB(91, 156, 255),
+	OutlineColor = Color3.fromRGB(43, 48, 58),
+	FontColor = Color3.fromRGB(238, 241, 246),
+	RiskColor = Color3.fromRGB(242, 90, 90),
 	PanelTransparency = 0.06,
 	CornerRadius = UDim.new(0, 2),
 	FontSize = 13,
@@ -24,8 +24,8 @@ local function ColorEquals(A, B)
 		and math.abs(A.B - B.B) < 0.002
 end
 
-function ClickGUI:SetLibrary(Library)
-	assert(Library and type(Library) == 'table', 'ClickGUI:SetLibrary needs the library table.')
+function ImGuiStyle:SetLibrary(Library)
+	assert(Library and type(Library) == 'table', 'ImGuiStyle:SetLibrary needs the library table.')
 	self.Library = Library
 	self.Theme.AccentColor = Library.AccentColor or self.Theme.AccentColor
 	self.Theme.MainColor = Library.MainColor or self.Theme.MainColor
@@ -36,8 +36,8 @@ function ClickGUI:SetLibrary(Library)
 	return self
 end
 
-function ClickGUI:SetTheme(Theme)
-	assert(type(Theme) == 'table', 'ClickGUI:SetTheme needs a table.')
+function ImGuiStyle:SetTheme(Theme)
+	assert(type(Theme) == 'table', 'ImGuiStyle:SetTheme needs a table.')
 	for Key, Value in next, Theme do
 		if self.Theme[Key] ~= nil then
 			self.Theme[Key] = Value
@@ -46,11 +46,11 @@ function ClickGUI:SetTheme(Theme)
 	return self
 end
 
-function ClickGUI:GetTheme()
+function ImGuiStyle:GetTheme()
 	return self.Theme
 end
 
-function ClickGUI:SetAccent(Color)
+function ImGuiStyle:SetAccent(Color)
 	if type(Color) == 'string' then
 		local Success, Result = pcall(Color3.fromHex, Color)
 		if not Success then
@@ -70,7 +70,7 @@ function ClickGUI:SetAccent(Color)
 	return self
 end
 
-function ClickGUI:SetDensity(Density)
+function ImGuiStyle:SetDensity(Density)
 	local Compact = Density == 'Compact' or Density == true
 	self.Theme.FontSize = Compact and 12 or 14
 	self.Theme.ScrollBarThickness = Compact and 5 or 10
@@ -86,7 +86,7 @@ function ClickGUI:SetDensity(Density)
 	return self
 end
 
-function ClickGUI:ApplyPanelStyle(OldBackground, OldMain)
+function ImGuiStyle:ApplyPanelStyle(OldBackground, OldMain)
 	local Library = self.Library
 	local Theme = self.Theme
 	local PanelTransparency = math.clamp(tonumber(Theme.PanelTransparency) or 0, 0, 1)
@@ -105,20 +105,20 @@ function ClickGUI:ApplyPanelStyle(OldBackground, OldMain)
 	end
 end
 
-function ClickGUI:ApplyCorners()
+function ImGuiStyle:ApplyCorners()
 	local Radius = self.Theme.CornerRadius
 	if typeof(Radius) ~= 'UDim' then
 		Radius = UDim.new(0, 2)
 	end
 
 	for _, Object in next, self.Library.ScreenGui:GetDescendants() do
-		if Object:IsA('UICorner') and Object.CornerRadius.Scale == 0 then
+		if Object:IsA('UICorner') and Object.CornerRadius.Scale == 0 and Object.CornerRadius.Offset <= 6 then
 			Object.CornerRadius = Radius
 		end
 	end
 end
 
-function ClickGUI:ApplyTextStyle()
+function ImGuiStyle:ApplyTextStyle()
 	local Theme = self.Theme
 	if Theme.TextOutlines then
 		return
@@ -136,7 +136,7 @@ function ClickGUI:ApplyTextStyle()
 	end
 end
 
-function ClickGUI:ApplyScrollBars()
+function ImGuiStyle:ApplyScrollBars()
 	local Thickness = math.max(1, math.floor(tonumber(self.Theme.ScrollBarThickness) or 6))
 	self.Library.ScrollBarThickness = Thickness
 
@@ -147,8 +147,8 @@ function ClickGUI:ApplyScrollBars()
 	end
 end
 
-function ClickGUI:Apply()
-	assert(self.Library, 'ClickGUI:SetLibrary must be called before Apply.')
+function ImGuiStyle:Apply()
+	assert(self.Library, 'ImGuiStyle:SetLibrary must be called before Apply.')
 	local Library = self.Library
 	local Theme = self.Theme
 	local OldBackground = Library.BackgroundColor
@@ -177,27 +177,27 @@ function ClickGUI:Apply()
 	return self
 end
 
-function ClickGUI:ApplyToTab(Tab, Side)
-	assert(self.Library, 'ClickGUI:SetLibrary must be called before ApplyToTab.')
+function ImGuiStyle:ApplyToTab(Tab, Side)
+	assert(self.Library, 'ImGuiStyle:SetLibrary must be called before ApplyToTab.')
 	if self.Groupbox then
 		return self.Groupbox
 	end
 
-	local Name = 'ClickGUI style'
+	local Name = 'ImGuiStyle style'
 	if Side == 'Right' then
 		self.Groupbox = Tab:AddRightGroupbox(Name)
 	else
 		self.Groupbox = Tab:AddLeftGroupbox(Name)
 	end
 
-	self.Groupbox:AddLabel('Accent'):AddColorPicker('ClickGuiStyle_Accent', {
+	self.Groupbox:AddLabel('Accent'):AddColorPicker('ImGuiStyle_Accent', {
 		Default = self.Theme.AccentColor,
 		Callback = function(Color)
 			self:SetAccent(Color)
 		end,
 	})
 	self.Groupbox:AddButton({
-		Text = 'apply ClickGUI style',
+		Text = 'apply ImGui style',
 		Func = function()
 			self:Apply()
 		end,
@@ -212,4 +212,4 @@ function ClickGUI:ApplyToTab(Tab, Side)
 	return self.Groupbox
 end
 
-return ClickGUI
+return ImGuiStyle

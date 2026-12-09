@@ -5642,10 +5642,11 @@ function Library:CreateWindow(...)
             }
             SubTab.Page, SubTab.Sides = CreateSubPage()
 
+            local NameWidth = Library:GetTextBounds(Name, Library.Font, Library.FontSize)
             local Button = Library:Create('Frame', {
                 BackgroundColor3 = Library.MainColor;
                 BorderSizePixel = 0;
-                Size = UDim2.fromOffset(Library:GetTextBounds(Name, Library.Font, Library.FontSize).X + 16, 18);
+                Size = UDim2.fromOffset(NameWidth + 16, 18);
                 ZIndex = 5;
                 Parent = SubTabButtons;
             })
