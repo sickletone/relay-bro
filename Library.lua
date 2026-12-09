@@ -4922,11 +4922,12 @@ function Library:ShowWarning(Config)
     local ConfirmText = type(Config.ConfirmText) == 'string' and Config.ConfirmText or 'Confirm'
     local CancelText = type(Config.CancelText) == 'string' and Config.CancelText or 'Cancel'
     local Parent = Library.PopupGui or ScreenGui
+    local HasController = Library:IsControllerConnected()
 
     local PanelWidth = 300
     local TextWidth = PanelWidth - 24
     local _, TextHeight = Library:GetTextBounds(Text, Library.Font, Library.FontSize, Vector2.new(TextWidth, math.huge))
-    local PanelHeight = 76 + TextHeight
+    local PanelHeight = 76 + TextHeight + (HasController and 18 or 0)
 
     local Blocker = Library:Create('TextButton', {
         BackgroundColor3 = Color3.new(0, 0, 0);
@@ -4995,6 +4996,20 @@ function Library:ShowWarning(Config)
         ZIndex = 503;
         Parent = Inner;
     })
+
+    if HasController then
+        local Hint = Library:CreateLabel({
+            Position = UDim2.new(0, 12, 1, -54);
+            Size = UDim2.new(1, -24, 0, 14);
+            Text = 'A confirms  |  B or Escape cancels';
+            TextSize = math.max(10, Library.FontSize - 2);
+            TextXAlignment = Enum.TextXAlignment.Left;
+            TextTransparency = 0.35;
+            ZIndex = 503;
+            Parent = Inner;
+        })
+        Hint.Font = Library.BoldFont or Library.Font
+    end
 
     local Warning
     local InputConnection
