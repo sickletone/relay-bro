@@ -911,7 +911,7 @@ NotificationSoundBox:AddSlider("NotificationSoundVolume", {
 	end,
 })
 NotificationSoundBox:SetupDependencies({
-	{ Options.NotificationSound, true }
+	{ Toggles.NotificationSound, true }
 })
 MenuGroup:AddDivider()
 MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })

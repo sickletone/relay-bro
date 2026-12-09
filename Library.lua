@@ -2260,6 +2260,10 @@ do
         })
 
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
+            if Library:IsWarningOpen() then
+                return
+            end
+
             if (not Picking) then
                 if KeyPicker.Mode == 'Toggle' then
                     local Key = KeyPicker.Value;
@@ -4899,6 +4903,10 @@ function Library:CreatePopup(Config)
     return Popup
 end
 
+function Library:IsWarningOpen()
+    return next(Library.Warnings or {}) ~= nil
+end
+
 function Library:ShowWarning(Config)
     if Library.Unloaded then
         return
@@ -4989,6 +4997,7 @@ function Library:ShowWarning(Config)
     })
 
     local Warning
+    local InputConnection
 
     local function Close(Confirmed, Silent)
         if not Warning.Closed then
@@ -5001,6 +5010,11 @@ function Library:ShowWarning(Config)
             if Library.Warnings[Index] == Warning then
                 table.remove(Library.Warnings, Index)
             end
+        end
+
+        if InputConnection then
+            InputConnection:Disconnect()
+            InputConnection = nil
         end
 
         if Blocker then
@@ -5064,6 +5078,22 @@ function Library:ShowWarning(Config)
     Blocker.InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
             Close(false)
+        end
+    end)
+
+    InputConnection = Library:TrackedConnect(InputService.InputBegan, function(Input)
+        if not Warning or Warning.Closed then
+            return
+        end
+        if InputService:GetFocusedTextBox() then
+            return
+        end
+
+        local Key = Input.KeyCode
+        if Key == Enum.KeyCode.Escape or Key == Enum.KeyCode.ButtonB then
+            Close(false)
+        elseif Key == Enum.KeyCode.ButtonA then
+            Close(true)
         end
     end)
 
@@ -6616,7 +6646,7 @@ function Library:CreateWindow(...)
     end
 
     Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
-        if Library.Controller.Picking then
+        if Library.Controller.Picking or Library:IsWarningOpen() then
             return
         end
 
@@ -6643,7 +6673,7 @@ function Library:CreateWindow(...)
     end))
 
     Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
-        if not Library.Toggled or Library.Controller.Picking or InputService:GetFocusedTextBox() then
+        if not Library.Toggled or Library.Controller.Picking or Library:IsWarningOpen() or InputService:GetFocusedTextBox() then
             return
         end
         if not Library:IsGamepadInput(Input) then

@@ -302,20 +302,6 @@ local SaveManager = {} do
 		local section = tab:AddRightGroupbox('configuration')
 		local lib = self.Library
 
-		local function setRisk(btn, text)
-			lib:RemoveFromRegistry(btn.Label)
-			lib:AddToRegistry(btn.Label, { TextColor3 = 'RiskColor' })
-			btn.Label.TextColor3 = lib.RiskColor or Color3.fromRGB(255, 50, 50)
-			btn.Label.Text      = text
-		end
-
-		local function resetLabel(btn, text)
-			lib:RemoveFromRegistry(btn.Label)
-			lib:AddToRegistry(btn.Label, { TextColor3 = 'FontColor' })
-			btn.Label.TextColor3 = lib.FontColor
-			btn.Label.Text       = text
-		end
-
 		section:AddInput('SaveManager_ConfigName',    { Text = 'config name' })
 		section:AddDropdown('SaveManager_ConfigList', { Text = 'config list', Values = self:RefreshConfigList(), AllowNull = true })
 
@@ -339,28 +325,24 @@ local SaveManager = {} do
 			lib:Notify(string.format('loaded config %q', name))
 		end)
 
-		-- overwrite config | delete config
-		local overwriteConfirming, overwriteTimer = false, nil
+		-- overwrite config | delete config (both use the warning popup)
 		local overwriteBtn, deleteBtn
 
 		overwriteBtn = section:AddButton('overwrite config', function()
-			if not overwriteConfirming then
-				overwriteConfirming = true
-				setRisk(overwriteBtn, 'are you sure?')
-				if overwriteTimer then task.cancel(overwriteTimer) end
-				overwriteTimer = self:Delay(1.0, function()
-					overwriteConfirming = false
-					resetLabel(overwriteBtn, 'overwrite config')
-				end)
-			else
-				if overwriteTimer then task.cancel(overwriteTimer) end
-				overwriteConfirming = false
-				resetLabel(overwriteBtn, 'overwrite config')
-				local name = Options.SaveManager_ConfigList.Value
-				local success, err = self:Save(name)
-				if not success then return lib:Notify('failed to overwrite config: ' .. err) end
-				lib:Notify(string.format('overwrote config %q', name))
-			end
+			local name = Options.SaveManager_ConfigList.Value
+			if not name then return lib:Notify('no config selected') end
+
+			lib:ShowWarning({
+				Title = 'Overwrite config',
+				Text = string.format('Do you wish to proceed? The config %q will be overwritten and this action cannot be reverted.', name),
+				ConfirmText = 'Overwrite',
+				CancelText = 'Cancel',
+				OnConfirm = function()
+					local success, err = self:Save(name)
+					if not success then return lib:Notify('failed to overwrite config: ' .. err) end
+					lib:Notify(string.format('overwrote config %q', name))
+				end,
+			})
 		end)
 
 		deleteBtn = overwriteBtn:AddButton('delete config', function()
