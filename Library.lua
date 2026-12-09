@@ -4924,6 +4924,14 @@ function Library:ShowWarning(Config)
     local Parent = Library.PopupGui or ScreenGui
     local HasController = Library:IsControllerConnected()
 
+    local PreviousBlurEnabled, PreviousBlurSize = false, 0
+    if Library.BlurEffect then
+        PreviousBlurEnabled = Library.BlurEffect.Enabled
+        PreviousBlurSize = Library.BlurEffect.Size
+        Library.BlurEffect.Enabled = true
+        TweenService:Create(Library.BlurEffect, TweenInfo.new(0.2, Enum.EasingStyle.Linear), { Size = Library.BlurSize }):Play()
+    end
+
     local PanelWidth = 300
     local TextWidth = PanelWidth - 24
     local _, TextHeight = Library:GetTextBounds(Text, Library.Font, Library.FontSize, Vector2.new(TextWidth, math.huge))
@@ -4931,11 +4939,12 @@ function Library:ShowWarning(Config)
 
     local Blocker = Library:Create('TextButton', {
         BackgroundColor3 = Color3.new(0, 0, 0);
-        BackgroundTransparency = 0.45;
+        BackgroundTransparency = 1;
         BorderSizePixel = 0;
         Size = UDim2.new(1, 0, 1, 0);
         Text = '';
         AutoButtonColor = false;
+        Active = true;
         ZIndex = 500;
         Parent = Parent;
     })
@@ -5024,6 +5033,22 @@ function Library:ShowWarning(Config)
         for Index = #Library.Warnings, 1, -1 do
             if Library.Warnings[Index] == Warning then
                 table.remove(Library.Warnings, Index)
+            end
+        end
+
+        if Library.BlurEffect and not Library.Unloaded and not Library:IsWarningOpen() then
+            TweenService:Create(Library.BlurEffect, TweenInfo.new(0.2, Enum.EasingStyle.Linear), { Size = PreviousBlurSize }):Play()
+            if PreviousBlurEnabled then
+                Library.BlurEffect.Enabled = true
+            else
+                Library:Delay(0.22, function()
+                    if Library.Unloaded or not Library.BlurEffect or Library:IsWarningOpen() then
+                        return
+                    end
+                    if Library.BlurEffect.Size <= 0.05 then
+                        Library.BlurEffect.Enabled = false
+                    end
+                end)
             end
         end
 
