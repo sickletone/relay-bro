@@ -14,6 +14,20 @@ Library.ShowToggleFrameInKeybinds = true -- Make toggle keybinds work inside the
 Library.ShowCustomCursor = true -- Toggles the Linoria cursor globaly (Default value = true)
 Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Left, Right) (Default value = Left)
 
+-- Icons use the Molto provider. Example: Library:SetIconProvider("lucide")
+-- Library:CreateIcon("moon", { Parent = someLabel })
+
+-- Notification options. Change these before you create the window.
+Library:SetNotifyConfig({
+	Enabled = true,
+	Alignment = "Left", -- Left, Center, Right
+	Vertical = "Top", -- Top, Bottom
+	PositionX = 8,
+	PositionY = 42,
+	Width = 280,
+	Transparency = 0,
+})
+
 local Window = Library:CreateWindow({
 	-- Set Center to true if you want the menu to appear in the center
 	-- Set AutoShow to true if you want the menu to appear when it is created
@@ -47,6 +61,24 @@ local Tabs = {
 	["UI Settings"] = Window:AddTab("UI Settings"),
 }
 
+-- Real sub tabs: a second tab row below the main tab row.
+local SubTabsTab = Window:AddTab("Sub Tabs")
+local GeneralSubTab = SubTabsTab:AddSubTab("General")
+local VisualsSubTab = SubTabsTab:AddSubTab("Visuals")
+
+GeneralSubTab:AddLeftGroupbox("General"):AddToggle("GeneralSubToggle", {
+	Text = "General sub tab toggle",
+	Default = false,
+})
+VisualsSubTab:AddLeftGroupbox("Visuals"):AddLabel("Content inside the Visuals sub tab")
+VisualsSubTab:AddRightGroupbox("Visuals options"):AddSlider("SubTabSlider", {
+	Text = "Sub tab slider",
+	Default = 50,
+	Min = 0,
+	Max = 100,
+	Rounding = 0,
+})
+
 -- Groupbox and Tabbox inherit the same functions
 -- except Tabboxes you have to call the functions on a tab (Tabbox:AddTab(name))
 local LeftGroupBox = Tabs.Main:AddLeftGroupbox("Groupbox")
@@ -55,14 +87,14 @@ local LeftGroupBox = Tabs.Main:AddLeftGroupbox("Groupbox")
 -- local LeftGroupBox = Window.Tabs.Main:AddLeftGroupbox("Groupbox")
 
 -- Tabboxes can be placed on the left or right side.
--- Nested sub tabs use AddSubTabbox inside a tab.
+-- Nested tab boxes use AddSubTabbox inside a tab.
 local LeftTabBox = Tabs.Main:AddLeftTabbox("Left tab box")
 
 local LeftTab1 = LeftTabBox:AddTab("Tab 1")
 LeftTab1:AddLabel("Content inside the left tab box")
 LeftTab1:AddToggle("LeftTabToggle", { Text = "Left tab toggle" })
 
-local SubTabs = LeftTab1:AddSubTabbox("Sub tabs")
+local SubTabs = LeftTab1:AddSubTabbox("Nested tab box")
 local SubTabA = SubTabs:AddTab("Sub Tab A")
 SubTabA:AddLabel("Content inside a sub tab")
 SubTabA:AddToggle("SubTabToggle", { Text = "Sub tab toggle" })
@@ -180,6 +212,30 @@ local MyDisabledButton = LeftGroupBox:AddButton({
 	Tooltip = "This is a disabled button",
 	DisabledTooltip = "I am disabled!", -- Information shown when you hover over the button while it's disabled
 	Disabled = true
+})
+
+-- A small gear button and popup next to a feature.
+local PopupButton = LeftGroupBox:AddButton({
+	Text = "Button with popup",
+	Icon = "settings",
+	Func = function()
+		print("Popup button clicked")
+	end,
+	Popup = {
+		Title = "Button popup",
+		Icon = "settings",
+		Builder = function(Popup)
+			Popup:AddLabel("Small popup controls")
+			Popup:AddToggle("PopupToggle", { Text = "Popup toggle", Default = false })
+			Popup:AddSlider("PopupSlider", {
+				Text = "Popup slider",
+				Default = 25,
+				Min = 0,
+				Max = 100,
+				Rounding = 0,
+			})
+		end,
+	},
 })
 
 --[[
@@ -714,6 +770,24 @@ LeftGroupBox:AddButton({
 -- e.g. we have a "Feature Enabled" toggle, and we only want to show that features sliders, dropdowns etc when it's enabled!
 -- Dependency box example:
 local RightGroupbox = Tabs.Main:AddRightGroupbox("Groupbox #3");
+RightGroupbox:AddToggle("PopupFeature", {
+	Text = "Feature with popup",
+	Default = false,
+	Popup = {
+		Title = "Feature options",
+		Icon = "settings",
+		Builder = function(Popup)
+			Popup:AddLabel("Popup attached to this toggle")
+			Popup:AddSlider("PopupFeatureSlider", {
+				Text = "Popup value",
+				Default = 10,
+				Min = 0,
+				Max = 50,
+				Rounding = 0,
+			})
+		end,
+	},
+})
 RightGroupbox:AddToggle("ControlToggle", { Text = "Dependency box toggle" });
 
 local Depbox = RightGroupbox:AddDependencyBox();
@@ -807,6 +881,28 @@ MenuGroup:AddLabel("Controller bind demo"):AddKeyPicker("ControllerBindDemo", {
 	Text = "Controller bind demo",
 	Callback = function(Value)
 		print("[cb] Controller bind clicked!", Value)
+	end,
+})
+
+local LoadGroup = SettingsTab:AddLeftGroupbox("Load")
+local AutoLoadSource = [[loadstring(game:HttpGet("]] .. repo .. [[Example.lua"))()]]
+Library.AutoLoadSource = AutoLoadSource
+
+LoadGroup:AddToggle("SilentLoad", {
+	Text = "Silent Load",
+	Default = Library.SilentLoad,
+	Tooltip = "Hides the menu on load and suppresses notifications",
+	Callback = function(Value)
+		Library:SetSilentLoad(Value)
+	end,
+})
+
+LoadGroup:AddToggle("AutoLoad", {
+	Text = "Auto Load",
+	Default = Library.AutoLoad,
+	Tooltip = "Queues this example after a teleport or server hop when the executor supports queue_on_teleport",
+	Callback = function(Value)
+		Library:SetAutoLoad(Value, AutoLoadSource)
 	end,
 })
 

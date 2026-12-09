@@ -97,7 +97,17 @@ local SaveManager = {} do
 		local fullPath = self.Folder .. '/settings/' .. name .. '.json'
 
 		local data = {
-			objects = {}
+			objects = {};
+			mobile = self.Library and {
+				width = self.Library.MobileConfig.Width;
+				height = self.Library.MobileConfig.Height;
+				transparency = self.Library.MobileConfig.Transparency;
+				invisible = self.Library.MobileConfig.Invisible;
+				locked = self.Library.MobileConfig.Locked;
+				clickMode = self.Library.MobileConfig.ClickMode;
+				holdTime = self.Library.MobileConfig.HoldTime;
+				positions = self.Library.MobileConfig.Positions;
+			} or nil;
 		}
 
 		for idx, toggle in next, Toggles do
@@ -132,6 +142,35 @@ local SaveManager = {} do
 
 		local success, decoded = pcall(httpService.JSONDecode, httpService, readfile(file))
 		if not success then return false, 'decode error' end
+
+		local lib = self.Library
+		if lib and type(decoded.mobile) == 'table' then
+			local mobile = decoded.mobile
+			if tonumber(mobile.width) then lib:SetMobileButtonSize(mobile.width, nil) end
+			if tonumber(mobile.height) then lib:SetMobileButtonSize(nil, mobile.height) end
+			if tonumber(mobile.transparency) then lib:SetMobileTransparency(mobile.transparency) end
+			if mobile.invisible ~= nil then lib:SetMobileInvisible(mobile.invisible) end
+			if type(mobile.clickMode) == 'string' then lib:SetMobileClickMode(mobile.clickMode) end
+			if tonumber(mobile.holdTime) then lib:SetMobileHoldTime(mobile.holdTime) end
+			if mobile.locked ~= nil then lib:SetMobileLocked(mobile.locked) end
+			if type(mobile.positions) == 'table' then
+				for name, position in next, mobile.positions do
+					if type(position) == 'table' then
+						lib:SetMobileButtonPosition(name, position.X, position.Y)
+					end
+				end
+			end
+		end
+
+		if lib then
+			for _, option in next, decoded.objects do
+				if option.idx == 'SilentLoad' then
+					lib:SetSilentLoad(option.value)
+				elseif option.idx == 'AutoLoad' then
+					lib:SetAutoLoad(option.value)
+				end
+			end
+		end
 
 		for _, option in next, decoded.objects do
 			if self.Parser[option.type] then
