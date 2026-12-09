@@ -3178,7 +3178,7 @@ do
 
     function Funcs:AddCurve(Idx, Info)
         assert(Info.Text, 'AddCurve: Missing curve text.')
-        local PointCount = math.max(2, math.floor(Info.Points or 5))
+        local PointCount = math.clamp(math.floor(Info.Points or 5), 2, 50)
         local Curve = {
             Type = 'Curve';
             Value = {};
@@ -3311,20 +3311,36 @@ do
             FillBars[Index] = Bar
         end
 
-        local CurveSegments = math.clamp(math.floor(Info.CurveSegments or 96), 24, 160)
-        local Handles, Lines = {}, {}
-        for Index = 1, CurveSegments do
-            local Line = Library:Create('Frame', {
-                BackgroundColor3 = Library.AccentColor;
-                BorderSizePixel = 0;
-                AnchorPoint = Vector2.new(0.5, 0.5);
-                Size = UDim2.fromOffset(2, 2);
-                ZIndex = 9;
-                Parent = Plot;
-            });
-            Library:AddToRegistry(Line, { BackgroundColor3 = 'AccentColor' });
-            Lines[Index] = Line
+        local PathLine
+        do
+            local Success, NewPath = pcall(function() return Instance.new('Path2D') end)
+            if Success and NewPath and Path2DControlPoint then
+                NewPath.Color3 = Library.AccentColor
+                NewPath.Thickness = 2
+                NewPath.ZIndex = 9
+                NewPath.Parent = Plot
+                Library:AddToRegistry(NewPath, { Color3 = 'AccentColor' })
+                PathLine = NewPath
+            end
         end
+
+        local CurveSegments = math.clamp(math.floor(Info.CurveSegments or 96), 24, 160)
+        local Lines = {}
+        if not PathLine then
+            for Index = 1, CurveSegments do
+                local Line = Library:Create('Frame', {
+                    BackgroundColor3 = Library.AccentColor;
+                    BorderSizePixel = 0;
+                    AnchorPoint = Vector2.new(0.5, 0.5);
+                    Size = UDim2.fromOffset(2, 2);
+                    ZIndex = 9;
+                    Parent = Plot;
+                });
+                Library:AddToRegistry(Line, { BackgroundColor3 = 'AccentColor' });
+                Lines[Index] = Line
+            end
+        end
+        local Handles = {}
         for Index = 1, PointCount do
             local Handle = Library:Create('Frame', {
                 BackgroundColor3 = Color3.fromRGB(245, 248, 245);
@@ -3431,7 +3447,7 @@ do
             local Pad = GetPadding()
             local DrawWidth = math.max(Width - Pad * 2, 1)
             local DrawHeight = math.max(Height - Pad * 2, 1)
-            local LineThickness = math.clamp(MinSide * 0.014, 1.5, 2.5)
+            local LineThickness = math.clamp(MinSide * 0.016, 2, 3)
             local Values, Slopes = BuildSampler()
             local Points = {}
 
@@ -3450,22 +3466,38 @@ do
                 end
             end
 
-            for Index = 1, #Lines do
-                local T1 = (Index - 1) / #Lines
-                local T2 = Index / #Lines
-                local A = Vector2.new(Pad + T1 * DrawWidth, Pad + (1 - SampleAt(Values, Slopes, T1)) * DrawHeight)
-                local B = Vector2.new(Pad + T2 * DrawWidth, Pad + (1 - SampleAt(Values, Slopes, T2)) * DrawHeight)
-                local Delta = B - A
-                local Line = Lines[Index]
-                Line.Position = UDim2.fromOffset((A.X + B.X) / 2, (A.Y + B.Y) / 2)
-                Line.Size = UDim2.fromOffset(math.max(Delta.Magnitude + LineThickness, 1), LineThickness)
-                Line.Rotation = math.deg(math.atan2(Delta.Y, Delta.X))
+            if PathLine then
+                local HandleX = DrawWidth / (PointCount - 1) / 3
+                local ControlPoints = {}
+                for Index = 1, PointCount do
+                    local HandleY = Slopes[Index] * DrawHeight / 3
+                    ControlPoints[Index] = Path2DControlPoint.new(
+                        UDim2.fromOffset(Points[Index].X, Points[Index].Y),
+                        UDim2.fromOffset(-HandleX, HandleY),
+                        UDim2.fromOffset(HandleX, -HandleY)
+                    )
+                end
+                PathLine.Thickness = LineThickness
+                PathLine:SetControlPoints(ControlPoints)
+            else
+                for Index = 1, #Lines do
+                    local T1 = (Index - 1) / #Lines
+                    local T2 = Index / #Lines
+                    local A = Vector2.new(Pad + T1 * DrawWidth, Pad + (1 - SampleAt(Values, Slopes, T1)) * DrawHeight)
+                    local B = Vector2.new(Pad + T2 * DrawWidth, Pad + (1 - SampleAt(Values, Slopes, T2)) * DrawHeight)
+                    local Delta = B - A
+                    local Line = Lines[Index]
+                    Line.Position = UDim2.fromOffset((A.X + B.X) / 2, (A.Y + B.Y) / 2)
+                    Line.Size = UDim2.fromOffset(math.max(Delta.Magnitude + LineThickness, 1), LineThickness)
+                    Line.Rotation = math.deg(math.atan2(Delta.Y, Delta.X))
+                end
             end
 
             local BarWidth = math.max(math.ceil(DrawWidth / SampleCount) + 1, 1)
+            local FillTopOffset = math.max(LineThickness * 0.5 - 0.4, 0)
             for Index = 1, SampleCount do
                 local T = (Index - 1) / (SampleCount - 1)
-                local Y = Pad + (1 - SampleAt(Values, Slopes, T)) * DrawHeight
+                local Y = Pad + (1 - SampleAt(Values, Slopes, T)) * DrawHeight + FillTopOffset
                 local Bar = FillBars[Index]
                 Bar.Position = UDim2.fromOffset(Pad + math.min(T * DrawWidth, math.max(DrawWidth - 1, 0)), Y)
                 Bar.Size = UDim2.fromOffset(BarWidth, math.max(Height - Y, 0))
