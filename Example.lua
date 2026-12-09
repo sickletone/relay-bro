@@ -106,7 +106,8 @@ SubTabB:AddLabel("More content inside a sub tab")
 local LeftTab2 = LeftTabBox:AddTab("Tab 2")
 LeftTab2:AddLabel("Content inside the second left tab")
 
--- Groupbox:AddToggle
+-- Groupbox:AddToggle / AddCheckbox / AddToggleSwitch
+-- The three controls take the same options. Only the control look changes.
 -- Arguments: Index, Options
 LeftGroupBox:AddToggle("MyToggle", {
 	Text = "This is a toggle",
@@ -145,6 +146,26 @@ LeftGroupBox:AddToggle("MyToggle", {
 	Callback = function(Value, Transparency)
 		print("[cb] Color changed!", Value, "| Transparency changed to:", Transparency)
 	end
+})
+
+-- Toggle switch style
+LeftGroupBox:AddToggleSwitch("MyToggleSwitch", {
+	Text = "This is a toggle switch",
+	Default = true,
+	Tooltip = "A sliding switch",
+	Callback = function(Value)
+		print("[cb] My toggle switch changed to:", Value)
+	end,
+})
+
+-- Checkbox style
+LeftGroupBox:AddCheckbox("MyCheckbox", {
+	Text = "This is a checkbox",
+	Default = false,
+	Tooltip = "A checkbox with a check mark",
+	Callback = function(Value)
+		print("[cb] My checkbox changed to:", Value)
+	end,
 })
 
 
@@ -217,9 +238,9 @@ local MyDisabledButton = LeftGroupBox:AddButton({
 })
 
 -- A small gear button and popup next to a feature.
+-- The popup supports every groupbox control and scrolls when it is tall.
 local PopupButton = LeftGroupBox:AddButton({
 	Text = "Button with popup",
-	Icon = "settings",
 	Func = function()
 		print("Popup button clicked")
 	end,
@@ -235,6 +256,26 @@ local PopupButton = LeftGroupBox:AddButton({
 				Min = 0,
 				Max = 100,
 				Rounding = 0,
+			})
+			Popup:AddCheckbox("PopupCheckbox", { Text = "Popup checkbox", Default = true })
+			Popup:AddToggleSwitch("PopupSwitch", { Text = "Popup toggle switch", Default = true })
+			Popup:AddDropdown("PopupDropdown", {
+				Text = "Popup dropdown",
+				Values = { "One", "Two", "Three" },
+				Default = 1,
+			})
+			Popup:AddInput("PopupInput", { Text = "Popup input", Placeholder = "Type here" })
+			Popup:AddLabel("Popup keybind"):AddKeyPicker("PopupKeyPicker", { Default = "None", Text = "Popup key" })
+			Popup:AddLabel("Popup color"):AddColorPicker("PopupColor", {
+				Default = Color3.new(1, 0, 0),
+				Title = "Popup color",
+			})
+			Popup:AddDivider()
+			Popup:AddButton({
+				Text = "Popup button",
+				Func = function()
+					print("Popup button clicked")
+				end,
 			})
 		end,
 	},
@@ -749,25 +790,6 @@ Tab1:AddToggle("Tab1Toggle", { Text = "Tab1 Toggle" });
 local Tab2 = TabBox:AddTab("Tab 2")
 Tab2:AddToggle("Tab2Toggle", { Text = "Tab2 Toggle" });
 
--- Mini window (floating window) example
-local FloatingWindow = Library:CreateMiniWindow({
-	Title = "Mini window",
-	Position = UDim2.fromOffset(730, 80),
-	Size = UDim2.fromOffset(210, 60),
-	Visible = false,
-})
-
-FloatingWindow:AddLabel("This is a floating mini window.")
-FloatingWindow:AddToggle("MiniWindowToggle", { Text = "Mini window toggle" })
-
-LeftGroupBox:AddButton({
-	Text = "Toggle mini window",
-	Func = function()
-		FloatingWindow:Toggle()
-	end,
-	Tooltip = "Shows or hides the floating mini window",
-})
-
 -- Dependency boxes let us control the visibility of UI elements depending on another UI elements state.
 -- e.g. we have a "Feature Enabled" toggle, and we only want to show that features sliders, dropdowns etc when it's enabled!
 -- Dependency box example:
@@ -868,23 +890,35 @@ MenuGroup:AddButton("Unload", function() Library:Unload() end)
 Library.ToggleKeybind = Options.MenuKeybind -- Allows you to have a custom keybind for the menu
 
 -- Controller support
+-- The controller group only appears when a gamepad is connected.
 -- D-pad or left stick moves the focus. A selects. B closes opened frames. Y changes a key picker mode.
-MenuGroup:AddLabel("Use D-pad or left stick to move, A to select, B to close, Y to change a key mode.")
-MenuGroup:AddLabel("Controller menu key"):AddKeyPicker("ControllerMenuKey", {
-	Default = Library.ControllerMenuKey,
-	NoUI = true,
-	Text = "Controller menu key",
-})
-Options.ControllerMenuKey:OnChanged(function()
-	Library.ControllerMenuKey = Options.ControllerMenuKey.Value
-end)
-MenuGroup:AddLabel("Controller bind demo"):AddKeyPicker("ControllerBindDemo", {
-	Default = "ButtonX",
-	Text = "Controller bind demo",
-	Callback = function(Value)
-		print("[cb] Controller bind clicked!", Value)
-	end,
-})
+local ControllerGroup
+local function BuildControllerGroup()
+	if ControllerGroup or not Library:IsControllerConnected() then
+		return
+	end
+
+	ControllerGroup = SettingsTab:AddLeftGroupbox("Controller")
+	ControllerGroup:AddLabel("Use D-pad or left stick to move, A to select, B to close, Y to change a key mode.")
+	ControllerGroup:AddLabel("Controller menu key"):AddKeyPicker("ControllerMenuKey", {
+		Default = Library.ControllerMenuKey,
+		NoUI = true,
+		Text = "Controller menu key",
+	})
+	Options.ControllerMenuKey:OnChanged(function()
+		Library.ControllerMenuKey = Options.ControllerMenuKey.Value
+	end)
+	ControllerGroup:AddLabel("Controller bind demo"):AddKeyPicker("ControllerBindDemo", {
+		Default = "ButtonX",
+		Text = "Controller bind demo",
+		Callback = function(Value)
+			print("[cb] Controller bind clicked!", Value)
+		end,
+	})
+end
+
+BuildControllerGroup()
+game:GetService("UserInputService").GamepadConnected:Connect(BuildControllerGroup)
 
 local LoadGroup = SettingsTab:AddLeftGroupbox("Load")
 local AutoLoadSource = [[loadstring(game:HttpGet("]] .. repo .. [[Example.lua"))()]]
@@ -908,11 +942,11 @@ LoadGroup:AddToggle("AutoLoad", {
 	end,
 })
 
-if Library.IsMobile then
-	MenuGroup:AddDivider()
-	MenuGroup:AddLabel("Mobile controls")
+-- Mobile controls only appear on touch devices without a mouse.
+if Library.IsTouchDevice then
+	local MobileGroup = SettingsTab:AddLeftGroupbox("Mobile")
 
-	MenuGroup:AddToggle("MobileLocked", {
+	MobileGroup:AddToggle("MobileLocked", {
 		Text = "Lock / Unlock",
 		Default = Library.MobileConfig.Locked,
 		Callback = function(Value)
@@ -920,7 +954,7 @@ if Library.IsMobile then
 		end,
 	})
 
-	MenuGroup:AddToggle("MobileInvisible", {
+	MobileGroup:AddToggle("MobileInvisible", {
 		Text = "Invisible",
 		Default = Library.MobileConfig.Invisible,
 		Callback = function(Value)
@@ -928,7 +962,7 @@ if Library.IsMobile then
 		end,
 	})
 
-	MenuGroup:AddSlider("MobileWidth", {
+	MobileGroup:AddSlider("MobileWidth", {
 		Text = "Button width",
 		Default = Library.MobileConfig.Width,
 		Min = 24,
@@ -939,7 +973,7 @@ if Library.IsMobile then
 		end,
 	})
 
-	MenuGroup:AddSlider("MobileHeight", {
+	MobileGroup:AddSlider("MobileHeight", {
 		Text = "Button height",
 		Default = Library.MobileConfig.Height,
 		Min = 16,
@@ -950,7 +984,7 @@ if Library.IsMobile then
 		end,
 	})
 
-	MenuGroup:AddSlider("MobileTransparency", {
+	MobileGroup:AddSlider("MobileTransparency", {
 		Text = "Transparency",
 		Default = Library.MobileConfig.Transparency,
 		Min = 0,
@@ -961,7 +995,7 @@ if Library.IsMobile then
 		end,
 	})
 
-	MenuGroup:AddDropdown("MobileClickMode", {
+	MobileGroup:AddDropdown("MobileClickMode", {
 		Text = "Toggle mode",
 		Values = { "Once", "Twice", "Hold" },
 		Default = Library.MobileConfig.ClickMode,
@@ -970,7 +1004,7 @@ if Library.IsMobile then
 		end,
 	})
 
-	local HoldBox = MenuGroup:AddDependencyBox()
+	local HoldBox = MobileGroup:AddDependencyBox()
 	HoldBox:AddDropdown("MobileHoldTime", {
 		Text = "Hold time",
 		Values = { "0.1", "0.25", "0.5", "0.75", "1", "1.5", "2" },

@@ -60,6 +60,7 @@ local Library = {
     ScrollBarThickness = 10,
 
     IsMobile = InputService.TouchEnabled,
+    IsTouchDevice = InputService.TouchEnabled and not InputService.MouseEnabled,
     MobileConfig = {
         Locked = false;
         Width = 88;
@@ -266,6 +267,16 @@ end
 
 function Library:IsBindableGamepadKey(Key)
     return type(Key) == 'string' and (Key:match('^Button') ~= nil or Key:match('^DPad') ~= nil)
+end
+
+function Library:IsControllerConnected()
+    local Success, Gamepads = pcall(function() return InputService:GetConnectedGamepads() end)
+    if Success and type(Gamepads) == 'table' and #Gamepads > 0 then
+        return true
+    end
+
+    local LastInput = InputService:GetLastInputType()
+    return typeof(LastInput) == 'EnumItem' and LastInput.Name:match('^Gamepad') ~= nil
 end
 
 function Library:GetGamepadState()
@@ -866,7 +877,7 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 
         Size = UDim2.fromOffset(X + 5, Y + 4),
         ZIndex = 100,
-        Parent = Library.ScreenGui,
+        Parent = Library.PopupGui or Library.ScreenGui,
 
         Visible = false,
     })
@@ -1113,7 +1124,7 @@ do
             Size = UDim2.fromOffset(230, 280);
             Visible = false;
             ZIndex = 15;
-            Parent = ScreenGui,
+            Parent = Library.PopupGui or ScreenGui,
         });
         local PickerScale = Library:Create('UIScale', {
             Scale = Library.IsMobile and 0.78 or 1;
@@ -1351,7 +1362,7 @@ do
                 BorderColor3 = Color3.new(),
                 ZIndex = 14,
                 Visible = false,
-                Parent = ScreenGui
+                Parent = Library.PopupGui or ScreenGui
             })
 
             ContextMenu.Inner = Library:Create('Frame', {
@@ -1786,7 +1797,7 @@ do
             Size = UDim2.new(0, 60, 0, 45 + 2);
             Visible = false;
             ZIndex = 14;
-            Parent = ScreenGui;
+            Parent = Library.PopupGui or ScreenGui;
         });
         ToggleLabel:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
             ModeSelectOuter.Position = UDim2.fromOffset(ToggleLabel.AbsolutePosition.X + ToggleLabel.AbsoluteSize.X + 4, ToggleLabel.AbsolutePosition.Y + 1);
@@ -2701,34 +2712,65 @@ do
         return Textbox;
     end;
 
-    function Funcs:AddToggle(Idx, Info)
-        assert(Info.Text, 'AddInput: Missing `Text` string.')
+    local function BuildBooleanControl(Groupbox, Idx, Info, Style)
+        Info = Info or {}
+        Style = Style or 'Toggle'
+        assert(Info.Text, 'AddToggle: Missing `Text` string.')
+
+        local ControlWidth, ControlHeight = 13, 13
+        if Style == 'Checkbox' then
+            ControlWidth, ControlHeight = 14, 14
+        elseif Style == 'ToggleSwitch' then
+            ControlWidth, ControlHeight = 28, 14
+        end
 
         local Toggle = {
             Value = Info.Default or false;
             Type = 'Toggle';
-
+            Style = Style;
             Callback = Info.Callback or function(Value) end;
             Addons = {},
             Risky = Info.Risky,
         };
-        local Groupbox = self;
         local Container = Groupbox.Container;
 
+        local Row = Library:Create('Frame', {
+            BackgroundTransparency = 1;
+            Size = UDim2.new(1, -4, 0, ControlHeight);
+            ZIndex = 5;
+            Parent = Container;
+        });
         local ToggleOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
-            Size = UDim2.new(0, 13, 0, 13);
+            Size = UDim2.fromOffset(ControlWidth, ControlHeight);
             ZIndex = 5;
-            Parent = Container;
+            Parent = Row;
         });
         Library:AddToRegistry(ToggleOuter, {
             BorderColor3 = 'Black';
         });
+
+        local function SetCorner(Object, Radius)
+            local Corner = Object:FindFirstChildOfClass('UICorner')
+            if not Corner then
+                Corner = Instance.new('UICorner')
+                Corner.Parent = Object
+            end
+            Corner.CornerRadius = Radius
+        end
+
+        if Style == 'ToggleSwitch' then
+            SetCorner(ToggleOuter, UDim.new(1, 0))
+        end
+
+        local IsToggle = Style == 'Toggle'
         local ToggleInner = Library:Create('Frame', {
             BackgroundColor3 = Library.MainColor;
-            BorderSizePixel = 0;
-            Size = UDim2.new(1, 0, 1, 0);
+            BorderColor3 = Library.OutlineColor;
+            BorderSizePixel = IsToggle and 0 or 1;
+            Position = IsToggle and UDim2.new(0, 0, 0, 0) or UDim2.new(0, 1, 0, 1);
+            Size = IsToggle and UDim2.new(1, 0, 1, 0) or UDim2.new(1, -2, 1, -2);
             ZIndex = 6;
             Parent = ToggleOuter;
         });
@@ -2736,14 +2778,49 @@ do
             BackgroundColor3 = 'MainColor';
             BorderColor3 = 'OutlineColor';
         });
+        if Style == 'ToggleSwitch' then
+            SetCorner(ToggleInner, UDim.new(1, 0))
+        end
+
+        local CheckMark
+        if Style == 'Checkbox' then
+            CheckMark = Library:CreateLabel({
+                Size = UDim2.new(1, 0, 1, 0);
+                TextSize = Library.FontSize - 2;
+                Text = '✓';
+                TextColor3 = Library.BackgroundColor;
+                Visible = false;
+                ZIndex = 7;
+                Parent = ToggleInner;
+            });
+            Library:AddToRegistry(CheckMark, {
+                TextColor3 = function()
+                    return Library.BackgroundColor
+                end
+            });
+        end
+
+        local Knob
+        if Style == 'ToggleSwitch' then
+            Knob = Library:Create('Frame', {
+                BackgroundColor3 = Color3.fromRGB(245, 248, 245);
+                BorderSizePixel = 0;
+                Position = UDim2.fromOffset(2, 2);
+                Size = UDim2.fromOffset(ControlHeight - 4, ControlHeight - 4);
+                ZIndex = 7;
+                Parent = ToggleInner;
+            });
+            SetCorner(Knob, UDim.new(1, 0))
+        end
+
         local ToggleLabel = Library:CreateLabel({
-            Size = UDim2.new(0, 216, 1, 0);
-            Position = UDim2.new(1, 6, 0, 0);
+            Position = UDim2.fromOffset(ControlWidth + 6, 0);
+            Size = UDim2.new(1, -(ControlWidth + 6), 1, 0);
             TextSize = Library.FontSize;
             Text = Info.Text;
             TextXAlignment = Enum.TextXAlignment.Left;
             ZIndex = 6;
-            Parent = ToggleInner;
+            Parent = Row;
         });
         Library:Create('UIListLayout', {
             Padding = UDim.new(0, 4);
@@ -2757,9 +2834,9 @@ do
         end
         local ToggleRegion = Library:Create('Frame', {
             BackgroundTransparency = 1;
-            Size = UDim2.new(0, 170, 1, 0);
+            Size = UDim2.new(1, 0, 1, 0);
             ZIndex = 8;
-            Parent = ToggleOuter;
+            Parent = Row;
         });
         Library:OnHighlight(ToggleRegion, ToggleOuter,
             { BorderColor3 = 'AccentColor' },
@@ -2773,11 +2850,21 @@ do
         end
 
         function Toggle:Display()
-            ToggleInner.BackgroundColor3 = Toggle.Value and Library.AccentColor or Library.MainColor;
-            ToggleInner.BorderColor3 = Toggle.Value and Library.AccentColorDark or Library.OutlineColor;
+            local On = Toggle.Value and true or false
+            ToggleInner.BackgroundColor3 = On and Library.AccentColor or Library.MainColor;
+            ToggleInner.BorderColor3 = On and Library.AccentColorDark or Library.OutlineColor;
 
-            Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = Toggle.Value and 'AccentColor' or 'MainColor';
-            Library.RegistryMap[ToggleInner].Properties.BorderColor3 = Toggle.Value and 'AccentColorDark' or 'OutlineColor';
+            Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = On and 'AccentColor' or 'MainColor';
+            Library.RegistryMap[ToggleInner].Properties.BorderColor3 = On and 'AccentColorDark' or 'OutlineColor';
+
+            if CheckMark then
+                CheckMark.Visible = On
+            end
+            if Knob then
+                TweenService:Create(Knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    Position = UDim2.fromOffset(On and (ControlWidth - ControlHeight) or 2, 2)
+                }):Play()
+            end
         end;
 
         function Toggle:OnChanged(Func)
@@ -2850,6 +2937,18 @@ do
 
         return Toggle;
     end;
+
+    function Funcs:AddToggle(Idx, Info)
+        return BuildBooleanControl(self, Idx, Info, 'Toggle')
+    end
+
+    function Funcs:AddCheckbox(Idx, Info)
+        return BuildBooleanControl(self, Idx, Info, 'Checkbox')
+    end
+
+    function Funcs:AddToggleSwitch(Idx, Info)
+        return BuildBooleanControl(self, Idx, Info, 'ToggleSwitch')
+    end
 
     local function AddGap(Container, Size)
         Library:Create('Frame', {
@@ -3751,7 +3850,7 @@ do
             BorderColor3 = Color3.new(0, 0, 0);
             ZIndex = 20;
             Visible = false;
-            Parent = ScreenGui;
+            Parent = Library.PopupGui or ScreenGui;
         });
         local function RecalculateListPosition()
             ListOuter.Position = UDim2.fromOffset(DropdownOuter.AbsolutePosition.X, DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 1);
@@ -3902,7 +4001,7 @@ do
                     Size = UDim2.new(1, -6, 1, 0);
                     Position = UDim2.new(0, 6, 0, 0);
                     TextSize = Library.FontSize - 1;
-                    Text = string.upper(tostring(Name));
+                    Text = '• ' .. tostring(Name);
                     TextColor3 = Library.AccentColor;
                     TextXAlignment = Enum.TextXAlignment.Left;
                     ZIndex = 23;
@@ -4529,12 +4628,22 @@ function Library:CreatePopup(Config)
     })
     Library:AddToRegistry(CloseButton, { TextColor3 = 'AccentColor' })
 
-    local Container = Library:Create('Frame', {
+    local MaxHeight = Config.MaxHeight or 340
+    local Container = Library:Create('ScrollingFrame', {
         BackgroundTransparency = 1;
+        BorderSizePixel = 0;
         Position = UDim2.new(0, 4, 0, 22);
         Size = UDim2.new(1, -8, 0, 0);
+        CanvasSize = UDim2.new(1, 0, 0, 0);
+        AutomaticCanvasSize = Enum.AutomaticSize.Y;
+        ScrollingDirection = Enum.ScrollingDirection.Y;
+        ScrollBarThickness = Library.ScrollBarThickness;
+        ScrollBarImageColor3 = Library.AccentColor;
         ZIndex = 4;
         Parent = Inner;
+    })
+    Library:AddToRegistry(Container, {
+        ScrollBarImageColor3 = 'AccentColor';
     })
     local Layout = Library:Create('UIListLayout', {
         FillDirection = Enum.FillDirection.Vertical;
@@ -4544,7 +4653,10 @@ function Library:CreatePopup(Config)
     })
 
     function Popup:Resize()
-        Outer.Size = UDim2.fromOffset(Width, 22 + Layout.AbsoluteContentSize.Y + 8)
+        local ContentHeight = Layout.AbsoluteContentSize.Y
+        local VisibleHeight = math.min(ContentHeight, MaxHeight)
+        Container.Size = UDim2.new(1, -8, 0, VisibleHeight)
+        Outer.Size = UDim2.fromOffset(Width, 22 + VisibleHeight + 8)
     end
     Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
         Popup:Resize()
@@ -4658,142 +4770,6 @@ function Library:CreatePopupButton(Anchor, Config)
     Library:AddFocusable(Gear, { Activate = TogglePopup })
 
     return Popup, Gear
-end
-
-function Library:CreateMiniWindow(Config)
-    Config = Config or {}
-    local Mini = { Type = 'MiniWindow'; Title = Config.Title or 'Window' }
-    local MiniSize = Config.Size or UDim2.fromOffset(210, 60)
-    local MiniPosition = Config.Position or UDim2.fromOffset(220, 120)
-
-    if InputService.TouchEnabled and MiniPosition.X.Scale == 0 and MiniPosition.Y.Scale == 0 then
-        local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-        local MaxX = math.max(8, Viewport.X - MiniSize.X.Offset - 8)
-        local MaxY = math.max(8, Viewport.Y - MiniSize.Y.Offset - 8)
-        MiniPosition = UDim2.fromOffset(
-            math.clamp(MiniPosition.X.Offset, 8, MaxX),
-            math.clamp(MiniPosition.Y.Offset, 8, MaxY)
-        )
-    end
-
-    local Outer = Library:Create('Frame', {
-        BackgroundColor3 = Color3.new(0, 0, 0);
-        Position = MiniPosition;
-        Size = MiniSize;
-        Visible = Config.Visible ~= false;
-        ZIndex = Config.ZIndex or 50;
-        Parent = ScreenGui;
-    })
-    local Inner = Library:Create('Frame', {
-        BackgroundColor3 = Library.MainColor;
-        BorderColor3 = Library.OutlineColor;
-        BorderMode = Enum.BorderMode.Inset;
-        Position = UDim2.new(0, 1, 0, 1);
-        Size = UDim2.new(1, -2, 1, -2);
-        ZIndex = 1;
-        Parent = Outer;
-    })
-    Library:AddToRegistry(Inner, {
-        BackgroundColor3 = 'MainColor';
-        BorderColor3 = 'OutlineColor';
-    })
-    local TitleBar = Library:Create('Frame', {
-        BackgroundColor3 = Library.BackgroundColor;
-        BorderSizePixel = 0;
-        Size = UDim2.new(1, 0, 0, 20);
-        ZIndex = 2;
-        Parent = Inner;
-    })
-    Library:AddToRegistry(TitleBar, {
-        BackgroundColor3 = 'BackgroundColor';
-    })
-    local TitleLabel = Library:CreateLabel({
-        Position = UDim2.new(0, 5, 0, 0);
-        Size = UDim2.new(1, -22, 1, 0);
-        TextSize = Library.FontSize;
-        Text = Mini.Title;
-        TextXAlignment = Enum.TextXAlignment.Left;
-        ZIndex = 3;
-        Parent = TitleBar;
-    })
-    local CloseButton = Library:CreateLabel({
-        Position = UDim2.new(1, -18, 0, 0);
-        Size = UDim2.new(0, 16, 1, 0);
-        TextSize = Library.FontSize;
-        Text = 'X';
-        TextColor3 = Library.AccentColor;
-        ZIndex = 3;
-        Parent = TitleBar;
-    })
-    Library:AddToRegistry(CloseButton, {
-        TextColor3 = 'AccentColor';
-    })
-    local Container = Library:Create('Frame', {
-        BackgroundTransparency = 1;
-        Position = UDim2.new(0, 4, 0, 22);
-        Size = UDim2.new(1, -8, 0, 0);
-        ZIndex = 2;
-        Parent = Inner;
-    })
-    local Layout = Library:Create('UIListLayout', {
-        FillDirection = Enum.FillDirection.Vertical;
-        SortOrder = Enum.SortOrder.LayoutOrder;
-        Padding = UDim.new(0, 2);
-        Parent = Container;
-    })
-
-    function Mini:Resize()
-        Outer.Size = UDim2.new(0, Outer.Size.X.Offset, 0, math.max(22 + Layout.AbsoluteContentSize.Y + 8, 34))
-    end
-
-    Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-        Mini:Resize()
-    end)
-
-    function Mini:SetTitle(Title)
-        Mini.Title = Title
-        TitleLabel.Text = Title
-    end
-    function Mini:Show()
-        Mini:Resize()
-        Outer.Visible = true
-    end
-    function Mini:Hide()
-        Outer.Visible = false
-    end
-    function Mini:Toggle()
-        if Outer.Visible then
-            Mini:Hide()
-        else
-            Mini:Show()
-        end
-    end
-    function Mini:Destroy()
-        Outer:Destroy()
-    end
-
-    CloseButton.InputBegan:Connect(function(Input)
-        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-            Mini:Hide()
-        end
-    end)
-
-    Library:AddFocusable(CloseButton, {
-        Activate = function()
-            Mini:Hide()
-        end
-    })
-
-    Library:MakeDraggable(Outer, 22)
-
-    Mini.Container = Container
-    Mini.Outer = Outer
-    Mini.Inner = Inner
-    setmetatable(Mini, BaseGroupbox)
-
-    Mini:AddBlank(2)
-
-    return Mini
 end
 
 do
