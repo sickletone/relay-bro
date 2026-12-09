@@ -722,13 +722,13 @@ end)
 
 task.spawn(function()
 	while task.wait(1) do
+		if Library.Unloaded or not Options.KeyPicker then break end
+
 		-- example for checking if a keybind is being pressed
 		local state = Options.KeyPicker:GetState()
 		if state then
 			print("KeyPicker is being held down")
 		end
-
-		if Library.Unloaded then break end
 	end
 end)
 
@@ -890,6 +890,14 @@ local MenuGroup = SettingsTab:AddLeftGroupbox("Menu")
 
 MenuGroup:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end })
 MenuGroup:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = Library.ShowCustomCursor ~= false, Callback = function(Value) Library.ShowCustomCursor = Value end })
+MenuGroup:AddToggle("NotificationSound", {
+	Text = "Notification sound",
+	Default = Library.NotificationSoundEnabled ~= false,
+	Tooltip = "Plays a quiet sound when a notification appears",
+	Callback = function(Value)
+		Library:SetNotificationSound(Value)
+	end,
+})
 MenuGroup:AddDivider()
 MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
 MenuGroup:AddButton("Unload", function() Library:Unload() end)

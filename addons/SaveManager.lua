@@ -4,6 +4,7 @@ local httpService = game:GetService('HttpService')
 local SaveManager = {} do
 	SaveManager.Folder = 'LinoriaLibSettings'
 	SaveManager.Ignore = {}
+	SaveManager.Timers = {}
 	SaveManager.Parser = {
 		Toggle = {
 			Save = function(idx, object) 
@@ -98,6 +99,10 @@ local SaveManager = {} do
 
 		local data = {
 			objects = {};
+			window = self.Library and self.Library.WindowSize and {
+				width = self.Library.WindowSize.Width;
+				height = self.Library.WindowSize.Height;
+			} or nil;
 			mobile = self.Library and {
 				width = self.Library.MobileConfig.Width;
 				height = self.Library.MobileConfig.Height;
@@ -144,6 +149,9 @@ local SaveManager = {} do
 		if not success then return false, 'decode error' end
 
 		local lib = self.Library
+		if lib and type(decoded.window) == 'table' then
+			lib:SetWindowSize(tonumber(decoded.window.width), tonumber(decoded.window.height))
+		end
 		if lib and type(decoded.mobile) == 'table' then
 			local mobile = decoded.mobile
 			if tonumber(mobile.width) then lib:SetMobileButtonSize(mobile.width, nil) end
@@ -230,8 +238,47 @@ local SaveManager = {} do
 		return out
 	end
 
+	function SaveManager:Delay(Seconds, Callback)
+		local Timer
+		Timer = task.delay(Seconds, function()
+			self.Timers[Timer] = nil
+			if not self.Library or self.Library.Unloaded then
+				return
+			end
+			Callback()
+		end)
+		self.Timers[Timer] = true
+		return Timer
+	end
+
+	function SaveManager:CancelTimers()
+		for Timer in next, self.Timers do
+			pcall(task.cancel, Timer)
+		end
+		self.Timers = {}
+	end
+
 	function SaveManager:SetLibrary(library)
 		self.Library = library
+
+		if library then
+			library.SaveManager = self
+
+			if library.OnUnload then
+				library:OnUnload(function()
+					self:CancelTimers()
+					self.Library = nil
+					self.AutoloadLabel = nil
+
+					if library.SaveManager == self then
+						library.SaveManager = nil
+					end
+					if getgenv().SaveManager == self then
+						getgenv().SaveManager = nil
+					end
+				end)
+			end
+		end
 	end
 
 	function SaveManager:LoadAutoloadConfig()
@@ -302,7 +349,7 @@ local SaveManager = {} do
 				overwriteConfirming = true
 				setRisk(overwriteBtn, 'are you sure?')
 				if overwriteTimer then task.cancel(overwriteTimer) end
-				overwriteTimer = task.delay(1.0, function()
+				overwriteTimer = self:Delay(1.0, function()
 					overwriteConfirming = false
 					resetLabel(overwriteBtn, 'overwrite config')
 				end)
@@ -322,7 +369,7 @@ local SaveManager = {} do
 				deleteConfirming = true
 				setRisk(deleteBtn, 'are you sure?')
 				if deleteTimer then task.cancel(deleteTimer) end
-				deleteTimer = task.delay(1.0, function()
+				deleteTimer = self:Delay(1.0, function()
 					deleteConfirming = false
 					resetLabel(deleteBtn, 'delete config')
 				end)
@@ -346,6 +393,9 @@ local SaveManager = {} do
 
 		-- The SubButton (deleteBtn) sizes itself from overwriteBtn.Outer.AbsoluteSize,
 		task.defer(function()
+			if not self.Library or self.Library.Unloaded then
+				return
+			end
 			if deleteBtn and deleteBtn.Outer and overwriteBtn and overwriteBtn.Outer then
 				local w = overwriteBtn.Outer.AbsoluteSize.X
 				local h = overwriteBtn.Outer.AbsoluteSize.Y

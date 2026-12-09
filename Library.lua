@@ -6,6 +6,7 @@ local Players = game:GetService('Players');
 local RunService = game:GetService('RunService')
 local TweenService = game:GetService('TweenService');
 local Lighting = game:GetService('Lighting');
+local SoundService = game:GetService('SoundService');
 local RenderStepped = RunService.RenderStepped;
 local LocalPlayer = Players.LocalPlayer;
 local Mouse = LocalPlayer:GetMouse();
@@ -104,6 +105,14 @@ local Library = {
 
     KeybindMode = 'All';
 
+    NotificationSoundEnabled = true;
+    NotificationSoundId = 'rbxassetid://131390520971848';
+    NotificationSoundVolume = 0.25;
+    Sounds = {};
+    Timers = {};
+    UnloadCallbacks = {};
+    WindowSize = nil;
+
     NotifyConfig = {
         Enabled = true;
         Alignment = 'Left';
@@ -141,6 +150,10 @@ ProtectGui(Library.PopupGui)
 Library.PopupGui.Parent = CoreGui
 
 function Library:UpdateBlur()
+    if Library.Unloaded or not Library.BlurEffect then
+        return
+    end
+
     if Library.UseBlur then
         if Library.Toggled then
             Library.BlurEffect.Enabled = true
@@ -151,6 +164,9 @@ function Library:UpdateBlur()
         tween:Play()
     
         task.delay(0.2, function()
+            if Library.Unloaded or not Library.BlurEffect then
+                return
+            end
             if not Library.UseBlur then
                 Library.BlurEffect.Enabled = false
             end
@@ -635,6 +651,24 @@ function Library:AttemptSave()
     if Library.SaveManager then
         Library.SaveManager:Save();
     end;
+end
+
+function Library:Delay(Seconds, Callback)
+    if Library.Unloaded then
+        return
+    end
+
+    local Timer
+    Timer = task.delay(Seconds, function()
+        Library.Timers[Timer] = nil
+        if Library.Unloaded then
+            return
+        end
+        Callback()
+    end)
+    Library.Timers[Timer] = true
+
+    return Timer
 end;
 
 function Library:Create(Class, Properties)
@@ -1069,10 +1103,30 @@ function Library:Unload()
     Library.Controller.Picking = false
     Library.Controller.NavCooldown = 0
 
-    if Library.OnUnload then
-        pcall(Library.OnUnload)
-        Library.OnUnload = nil
+    local Callbacks = Library.UnloadCallbacks or {}
+    Library.UnloadCallbacks = {}
+
+    if type(Library.OnUnload) == 'function' then
+        table.insert(Callbacks, Library.OnUnload)
     end
+    Library.OnUnload = nil
+
+    for _, Callback in next, Callbacks do
+        pcall(Callback)
+    end
+
+    for Timer in next, Library.Timers or {} do
+        pcall(task.cancel, Timer)
+    end
+    Library.Timers = {}
+
+    for _, Sound in next, Library.Sounds or {} do
+        pcall(function()
+            Sound:Stop()
+            Sound:Destroy()
+        end)
+    end
+    Library.Sounds = {}
 
     pcall(function()
         InputService.MouseIconEnabled = true
@@ -1110,6 +1164,9 @@ function Library:Unload()
     ScreenGui:Destroy()
 
     Library.ScreenGui = nil
+    Library.MainFrame = nil
+    Library.WindowSize = nil
+    Library.SaveManager = nil
     Library.Watermark = nil
     Library.WatermarkText = nil
     Library.KeybindFrame = nil
@@ -1156,7 +1213,11 @@ function Library:Unload()
 end
 
 function Library:OnUnload(Callback)
-    Library.OnUnload = Callback
+    if type(Callback) ~= 'function' then
+        return
+    end
+
+    table.insert(Library.UnloadCallbacks, Callback)
 end
 
 Library:GiveSignal(ScreenGui.DescendantRemoving:Connect(function(Instance)
@@ -2089,6 +2150,9 @@ do
             local Text = '';
 
             task.delay(10, function()
+                if Library.Unloaded then
+                    return
+                end
                 if Picking then
                     Break = true;
                     Picking = false;
@@ -2117,7 +2181,7 @@ do
             end);
 
             task.delay(0.2, function()
-                if not Picking then
+                if Library.Unloaded or not Picking then
                     return
                 end
 
@@ -5073,6 +5137,51 @@ function Library:SetWatermark(Text)
 
     Library.WatermarkText.Text = Text;
 end;
+function Library:SetNotificationSound(Value)
+    Library.NotificationSoundEnabled = Value ~= false
+
+    if not Library.NotificationSoundEnabled then
+        for _, Sound in next, Library.Sounds or {} do
+            pcall(function()
+                Sound:Stop()
+                Sound:Destroy()
+            end)
+        end
+        Library.Sounds = {}
+    end
+end
+
+function Library:PlayNotificationSound()
+    if Library.Unloaded or Library.NotificationSoundEnabled == false then
+        return
+    end
+
+    pcall(function()
+        for _, OldSound in next, Library.Sounds do
+            pcall(function()
+                OldSound:Stop()
+                OldSound:Destroy()
+            end)
+        end
+        Library.Sounds = {}
+
+        local Sound = Instance.new('Sound')
+        Sound.Name = 'LinoriaNotification'
+        Sound.SoundId = Library.NotificationSoundId
+        Sound.Volume = Library.NotificationSoundVolume
+        Sound.Parent = SoundService
+        table.insert(Library.Sounds, Sound)
+
+        SoundService:PlayLocalSound(Sound)
+
+        Library:Delay(6, function()
+            if Sound.Parent then
+                Sound:Destroy()
+            end
+        end)
+    end)
+end
+
 function Library:Notify(Text, Time)
     if Library.Unloaded then
         return
@@ -5081,6 +5190,8 @@ function Library:Notify(Text, Time)
     if Library.SilentLoad or Library.NotificationsSuppressed or Library.NotifyConfig.Enabled == false then
         return
     end
+
+    Library:PlayNotificationSound()
 
     local cfg     = Library.NotifyConfig
     local barSide = cfg.BarSide   or 'Left'    
@@ -5204,12 +5315,16 @@ function Library:Notify(Text, Time)
         or math.ceil(math.clamp(XSize + 12 + barExtra, minWidth, maxWidth))
     pcall(NotifyOuter.TweenSize, NotifyOuter,
         UDim2.new(0, finalWidth, 0, YSize), 'Out', 'Quad', 0.4, true);
-    task.spawn(function()
-        wait(Time or 5);
+    Library:Delay(Time or 5, function()
+        if not NotifyOuter.Parent then
+            return
+        end
+
         pcall(NotifyOuter.TweenSize, NotifyOuter,
             UDim2.new(0, 0, 0, YSize), 'Out', 'Quad', 0.4, true);
-        wait(0.4);
-        NotifyOuter:Destroy();
+        Library:Delay(0.45, function()
+            NotifyOuter:Destroy();
+        end)
     end);
 end;
 
@@ -5251,6 +5366,29 @@ function Library:SetAutoLoad(Value, Source)
         return
     end
     pcall(Queue, Library.AutoLoadSource)
+end
+
+function Library:SetWindowSize(Width, Height)
+    if Library.Unloaded or not Library.MainFrame then
+        return
+    end
+
+    local NewWidth = tonumber(Width)
+    local NewHeight = tonumber(Height)
+    if not NewWidth or not NewHeight then
+        return
+    end
+
+    local Camera = workspace.CurrentCamera
+    local Viewport = Camera and Camera.ViewportSize or Vector2.new(1920, 1080)
+    NewWidth = math.clamp(NewWidth, 320, math.max(Viewport.X - 20, 320))
+    NewHeight = math.clamp(NewHeight, 240, math.max(Viewport.Y - 20, 240))
+
+    Library.MainFrame.Size = UDim2.fromOffset(NewWidth, NewHeight)
+    Library.WindowSize = {
+        Width = NewWidth;
+        Height = NewHeight;
+    }
 end
 
 function Library:CreateWindow(...)
@@ -5304,6 +5442,63 @@ function Library:CreateWindow(...)
         Parent = ScreenGui;
     });
     Library:MakeDraggable(Outer, 25, true);
+
+    Library.MainFrame = Outer
+    Library.WindowSize = {
+        Width = Config.Size.X.Offset;
+        Height = Config.Size.Y.Offset;
+    }
+
+    if Config.Resizable ~= false then
+        local ResizeGrip = Library:Create('TextButton', {
+            Name = 'ResizeGrip';
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            AnchorPoint = Vector2.new(1, 1);
+            Position = UDim2.new(1, 0, 1, 0);
+            Size = UDim2.fromOffset(18, 18);
+            Text = '';
+            AutoButtonColor = false;
+            ZIndex = 10;
+            Parent = Outer;
+        })
+
+        local Resizing = false
+        local ResizeStart = nil
+        local StartSize = nil
+
+        ResizeGrip.InputBegan:Connect(function(Input)
+            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                Resizing = true
+                ResizeStart = Input.Position
+                StartSize = Outer.AbsoluteSize
+            end
+        end)
+
+        Library:TrackedConnect(InputService.InputChanged, function(Input)
+            if not Resizing then
+                return
+            end
+            if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+
+            local Delta = Input.Position - ResizeStart
+            Library:SetWindowSize(StartSize.X + Delta.X, StartSize.Y + Delta.Y)
+        end)
+
+        Library:TrackedConnect(InputService.InputEnded, function(Input)
+            if not Resizing then
+                return
+            end
+            if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+
+            Resizing = false
+            Library:AttemptSave()
+        end)
+    end
 
     local Inner = Library:Create('Frame', {
         Name = "Inner",
@@ -6487,7 +6682,25 @@ if InputService.TouchEnabled then
         local HasMoved = false
         local Holding = false
         local HoldToken = nil
+        local HoldTimer = nil
         local EndConnection = nil
+
+        Library:OnUnload(function()
+            Holding = false
+            Dragging = false
+            HasMoved = false
+            HoldToken = nil
+            DragInput = nil
+            StartPos = nil
+            if HoldTimer then
+                pcall(task.cancel, HoldTimer)
+                HoldTimer = nil
+            end
+            if EndConnection then
+                EndConnection:Disconnect()
+                EndConnection = nil
+            end
+        end)
 
         Btn.InputBegan:Connect(function(Input)
             if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
@@ -6500,7 +6713,8 @@ if InputService.TouchEnabled then
 
                 local Token = {}
                 HoldToken = Token
-                task.delay(Library.MobileConfig.HoldTime, function()
+                HoldTimer = task.delay(Library.MobileConfig.HoldTime, function()
+                    HoldTimer = nil
                     if not Library.Unloaded and Holding and not HasMoved and HoldToken == Token and Library.MobileConfig.ClickMode == 'Hold' then
                         HoldToken = nil
                         ClickAction()
@@ -6516,6 +6730,10 @@ if InputService.TouchEnabled then
                         Holding = false
                         Dragging = false
                         HoldToken = nil
+                        if HoldTimer then
+                            pcall(task.cancel, HoldTimer)
+                            HoldTimer = nil
+                        end
                         if EndConnection then
                             EndConnection:Disconnect()
                             EndConnection = nil

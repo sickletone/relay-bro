@@ -222,6 +222,12 @@ local ThemeManager = {} do
 
 	function ThemeManager:SetLibrary(lib)
 		self.Library = lib
+
+		if lib and lib.OnUnload then
+			lib:OnUnload(function()
+				self.Library = nil
+			end)
+		end
 	end
 
 	function ThemeManager:BuildFolderTree()
