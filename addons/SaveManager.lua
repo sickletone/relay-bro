@@ -66,6 +66,16 @@ local SaveManager = {} do
 				end
 			end,
 		},
+		Curve = {
+			Save = function(idx, object)
+				return { type = 'Curve', idx = idx, value = object.Value }
+			end,
+			Load = function(idx, data)
+				if Options[idx] and type(data.value) == 'table' then
+					Options[idx]:SetValue(data.value)
+				end
+			end,
+		},
 	}
 
 	function SaveManager:SetIgnoreIndexes(list)

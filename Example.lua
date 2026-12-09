@@ -7,6 +7,9 @@ local SaveManager  = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))(
 local Options = getgenv().Options
 local Toggles = getgenv().Toggles
 
+Library.AccentColor = Color3.fromRGB(255, 255, 255) -- Default accent color
+Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
+
 Library.ShowToggleFrameInKeybinds = true -- Make toggle keybinds work inside the keybinds UI (aka adds a toggle to the UI). Good for mobile users (Default value = true)
 Library.ShowCustomCursor = true -- Toggles the Linoria cursor globaly (Default value = true)
 Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Left, Right) (Default value = Left)
@@ -285,6 +288,35 @@ LeftGroupBox:AddSlider("MySlider2", {
 	Visible = true, -- Will make the slider invisible (true / false)
 })
 
+-- Groupbox:AddSubSlider
+-- Shows two sliders side by side (Orientation = "Horizontal") or stacked ("Vertical")
+LeftGroupBox:AddSubSlider("MySubSlider", {
+	Orientation = "Horizontal",
+	Sliders = {
+		{ Text = "Left value", Default = 25, Min = 0, Max = 100, Rounding = 0 },
+		{ Text = "Right value", Default = 75, Min = 0, Max = 100, Rounding = 0 },
+	},
+
+	Callback = function(Value)
+		print("[cb] Sub slider changed", Value)
+	end,
+})
+
+-- Groupbox:AddCurve
+-- Drag the points to adjust the curve. Double click a slider to type a value.
+LeftGroupBox:AddCurve("MyCurve", {
+	Text = "This is a curve",
+	Min = 0,
+	Max = 100,
+	Rounding = 0,
+	Points = 5,
+	Default = { 0, 25, 50, 75, 100 },
+
+	Callback = function(Value)
+		print("[cb] Curve changed:", table.concat(Value, ", "))
+	end,
+})
+
 -- Groupbox:AddInput
 -- Arguments: Idx, Info
 LeftGroupBox:AddInput("MyTextbox", {
@@ -409,6 +441,25 @@ DropdownGroupBox:AddDropdown("MyMultiDropdown", {
 Options.MyMultiDropdown:SetValue({
 	This = true,
 	is = true,
+})
+
+-- Dropdown sections + search + multi select
+DropdownGroupBox:AddDropdown("MySectionDropdown", {
+	Text = "A sectioned dropdown",
+	Searchable = true,
+	Multi = true,
+	Sections = {
+		{ Name = "First section", Values = { "Alpha", "Bravo", "Charlie" } },
+		{ Name = "Second section", Values = { "Delta", "Echo", "Foxtrot" } },
+	},
+	Default = 1,
+
+	Callback = function(Value)
+		print("[cb] Sectioned dropdown changed:")
+		for key, enabled in next, Value do
+			print(key, enabled)
+		end
+	end,
 })
 
 DropdownGroupBox:AddDropdown("MyDisabledDropdown", {
@@ -620,6 +671,33 @@ Tab1:AddToggle("Tab1Toggle", { Text = "Tab1 Toggle" });
 local Tab2 = TabBox:AddTab("Tab 2")
 Tab2:AddToggle("Tab2Toggle", { Text = "Tab2 Toggle" });
 
+-- Mini window (floating window) example
+local FloatingWindow = Library:CreateMiniWindow({
+	Title = "Mini window",
+	Position = UDim2.fromOffset(730, 80),
+	Size = UDim2.fromOffset(210, 60),
+	Visible = false,
+})
+
+FloatingWindow:AddLabel("This is a floating mini window.")
+FloatingWindow:AddToggle("MiniWindowToggle", { Text = "Mini window toggle" })
+
+LeftGroupBox:AddButton({
+	Text = "Toggle mini window",
+	Func = function()
+		FloatingWindow:Toggle()
+	end,
+	Tooltip = "Shows or hides the floating mini window",
+})
+
+-- Sub tabs (nested tab box) example
+local SubTabs = LeftGroupBox:AddSubTabbox("Sub tabs")
+local SubTabA = SubTabs:AddTab("Sub Tab A")
+SubTabA:AddLabel("Content inside a sub tab")
+SubTabA:AddToggle("SubTabToggle", { Text = "Sub tab toggle" })
+local SubTabB = SubTabs:AddTab("Sub Tab B")
+SubTabB:AddLabel("More content inside a sub tab")
+
 -- Dependency boxes let us control the visibility of UI elements depending on another UI elements state.
 -- e.g. we have a "Feature Enabled" toggle, and we only want to show that features sliders, dropdowns etc when it's enabled!
 -- Dependency box example:
@@ -690,21 +768,108 @@ Library:OnUnload(function()
 end)
 
 -- UI Settings
-local MenuGroup = Tabs["UI Settings"]:AddLeftGroupbox("Menu")
+local SettingsTab = Tabs["UI Settings"]
+SettingsTab:EnableMiddleColumn()
 
-MenuGroup:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end})
-MenuGroup:AddToggle("ShowCustomCursor", {Text = "Custom Cursor", Default = true, Callback = function(Value) Library.ShowCustomCursor = Value end})
-MenuGroup:AddDivider()
-MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
-MenuGroup:AddButton("Unload", function() Library:Unload() end)
+-- Left tab box: general menu settings
+local SettingsBox = SettingsTab:AddLeftTabbox("Settings")
+local GeneralTab = SettingsBox:AddTab("General")
+
+GeneralTab:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end })
+GeneralTab:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = true, Callback = function(Value) Library.ShowCustomCursor = Value end })
+GeneralTab:AddDivider()
+GeneralTab:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
+GeneralTab:AddButton("Unload", function() Library:Unload() end)
 
 Library.ToggleKeybind = Options.MenuKeybind -- Allows you to have a custom keybind for the menu
+
+-- Middle tab box: themes, colors and UI font
+local ThemesBox = SettingsTab:AddMiddleTabbox("Themes")
+local ThemesTab = ThemesBox:AddTab("Themes")
+
+-- Right tab box: mobile controls (shown on mobile only)
+local MobileBox = SettingsTab:AddRightTabbox("Mobile")
+if not Library.IsMobile then
+	MobileBox:SetVisible(false)
+end
+
+local MobileTab = MobileBox:AddTab("Mobile")
+
+MobileTab:AddToggle("MobileLocked", {
+	Text = "Lock / Unlock",
+	Default = Library.MobileConfig.Locked,
+	Callback = function(Value)
+		Library:SetMobileLocked(Value)
+	end,
+})
+
+MobileTab:AddToggle("MobileInvisible", {
+	Text = "Invisible",
+	Default = Library.MobileConfig.Invisible,
+	Callback = function(Value)
+		Library:SetMobileInvisible(Value)
+	end,
+})
+
+MobileTab:AddSlider("MobileWidth", {
+	Text = "Button width",
+	Default = Library.MobileConfig.Width,
+	Min = 24,
+	Max = 200,
+	Rounding = 0,
+	Callback = function(Value)
+		Library:SetMobileButtonSize(Value, nil)
+	end,
+})
+
+MobileTab:AddSlider("MobileHeight", {
+	Text = "Button height",
+	Default = Library.MobileConfig.Height,
+	Min = 16,
+	Max = 120,
+	Rounding = 0,
+	Callback = function(Value)
+		Library:SetMobileButtonSize(nil, Value)
+	end,
+})
+
+MobileTab:AddSlider("MobileTransparency", {
+	Text = "Transparency",
+	Default = Library.MobileConfig.Transparency,
+	Min = 0,
+	Max = 1,
+	Rounding = 2,
+	Callback = function(Value)
+		Library:SetMobileTransparency(Value)
+	end,
+})
+
+MobileTab:AddDropdown("MobileClickMode", {
+	Text = "Toggle mode",
+	Values = { "Once", "Twice", "Hold" },
+	Default = Library.MobileConfig.ClickMode,
+	Callback = function(Value)
+		Library:SetMobileClickMode(Value)
+	end,
+})
+
+local HoldBox = MobileTab:AddDependencyBox()
+HoldBox:AddDropdown("MobileHoldTime", {
+	Text = "Hold time",
+	Values = { "0.1", "0.25", "0.5", "0.75", "1", "1.5", "2" },
+	Default = tostring(Library.MobileConfig.HoldTime),
+	Callback = function(Value)
+		Library:SetMobileHoldTime(tonumber(Value))
+	end,
+})
+HoldBox:SetupDependencies({
+	{ Options.MobileClickMode, "Hold" }
+})
 
 -- Addons:
 -- SaveManager (Allows you to have a configuration system)
 -- ThemeManager (Allows you to have a menu theme system)
 
--- Hand the library over to our managers
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 
@@ -721,16 +886,12 @@ SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
 -- and game configs in a separate folder per game
 ThemeManager:SetFolder("MyScriptHub")
 SaveManager:SetFolder("MyScriptHub/specific-game")
--- SaveManager:SetSubFolder("specific-place") -- if the game has multiple places inside of it (for example: DOORS) 
-					   -- you can use this to save configs for those places separately
-					   -- The path in this script would be: MyScriptHub/specific-game/settings/specific-place
-					   -- [ This is optional ] (not supported in this fork)
--- Builds our config menu on the right side of our tab
-SaveManager:BuildConfigSection(Tabs["UI Settings"])
 
--- Builds our theme menu (with plenty of built in themes) on the left side
--- NOTE: you can also call ThemeManager:ApplyToGroupbox to add it to a specific groupbox
-ThemeManager:ApplyToTab(Tabs["UI Settings"])
+-- Builds the theme and font menu in the middle tab box
+ThemeManager:ApplyToGroupbox(ThemesTab)
+
+-- Builds our config menu on the right side of our tab
+SaveManager:BuildConfigSection(SettingsTab)
 
 -- You can use the SaveManager:LoadAutoloadConfig() to load a config
 -- which has been marked to be one that auto loads!
