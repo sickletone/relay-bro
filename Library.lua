@@ -23,6 +23,16 @@ local Options = {};
 getgenv().Toggles = Toggles;
 getgenv().Options = Options;
 
+local function CountGuiChildren(Object)
+    local Count = 0
+    for _, Child in next, Object:GetChildren() do
+        if Child:IsA('GuiObject') then
+            Count = Count + 1
+        end
+    end
+    return Count
+end
+
 local Library = {
     Registry = {};
     RegistryMap = {};
@@ -3134,7 +3144,7 @@ do
         end
 
         for _, Element in next, Container:GetChildren() do
-            if not Element:IsA('UIListLayout') then
+            if Element:IsA('GuiObject') then
                 RelativeOffset = RelativeOffset + Element.Size.Y.Offset;
             end;
         end;
@@ -3334,7 +3344,7 @@ do
             end
 
             for _, Element in next, Scrolling:GetChildren() do
-                if not Element:IsA('UIListLayout') then
+                if Element:IsA('GuiObject') then
                     Element:Destroy();
                 end;
             end;
@@ -3846,7 +3856,7 @@ do
                 end
 
                 for _, Child in next, TabboxButtons:GetChildren() do
-                    if not Child:IsA('UIListLayout') then
+                    if Child:IsA('GuiObject') then
                         Child.Size = UDim2.new(1 / TabCount, 0, 1, 0)
                     end
                 end
@@ -3857,7 +3867,7 @@ do
 
                 local Size = 0
                 for _, Element in next, Container:GetChildren() do
-                    if (not Element:IsA('UIListLayout')) and Element.Visible then
+                    if Element:IsA('GuiObject') and Element.Visible then
                         Size = Size + Element.Size.Y.Offset
                     end
                 end
@@ -3891,7 +3901,7 @@ do
             Tab:AddBlank(3)
             Tab:Resize()
 
-            if #TabboxButtons:GetChildren() == 2 then
+            if CountGuiChildren(TabboxButtons) == 1 then
                 Tab:Show()
             end
 
@@ -4748,7 +4758,7 @@ function Library:CreateWindow(...)
             function Groupbox:Resize()
                 local Size = 0;
                 for _, Element in next, Groupbox.Container:GetChildren() do
-                    if (not Element:IsA('UIListLayout')) and Element.Visible then
+                    if Element:IsA('GuiObject') and Element.Visible then
                         Size = Size + Element.Size.Y.Offset;
                     end;
                 end;
@@ -4906,7 +4916,7 @@ function Library:CreateWindow(...)
                     end;
 
                     for _, Button in next, TabboxButtons:GetChildren() do
-                        if not Button:IsA('UIListLayout') then
+                        if Button:IsA('GuiObject') then
                             Button.Size = UDim2.new(1 / TabCount, 0, 1, 0);
                         end;
                     end;
@@ -4918,7 +4928,7 @@ function Library:CreateWindow(...)
                     local Size = 0;
 
                     for _, Element in next, Tab.Container:GetChildren() do
-                        if (not Element:IsA('UIListLayout')) and Element.Visible then
+                        if Element:IsA('GuiObject') and Element.Visible then
                             Size = Size + Element.Size.Y.Offset;
                         end;
                     end;
@@ -4947,7 +4957,7 @@ function Library:CreateWindow(...)
                 Tab:AddBlank(3);
                 Tab:Resize();
 
-                if #TabboxButtons:GetChildren() == 2 then
+                if CountGuiChildren(TabboxButtons) == 1 then
                     Tab:Show();
                 end;
 
@@ -4992,7 +5002,7 @@ function Library:CreateWindow(...)
                 Tab:ShowTab()
             end;
         })
-        if #TabContainer:GetChildren() == 1 then
+        if CountGuiChildren(TabContainer) == 1 then
             Tab:ShowTab();
         end;
         Window.Tabs[Name] = Tab;
@@ -5221,8 +5231,8 @@ if InputService.TouchEnabled then
             Name = Name .. 'Accent',
             BackgroundColor3 = Library.AccentColor,
             BorderSizePixel = 0,
-            Position = UDim2.new(0, 1, 0, 1),
-            Size = UDim2.new(1, -2, 1, -2),
+            Position = UDim2.new(0, 0, 0, 0),
+            Size = UDim2.new(1, 0, 1, 0),
             ZIndex = 301,
             Parent = Outer,
         })
