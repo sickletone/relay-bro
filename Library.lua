@@ -6269,11 +6269,14 @@ function Library:CreateWindow(...)
             return Tab:AddGroupbox({ Side = 3; Name = Name; });
         end;
 
+        local BuildTabbox
+
         function Tab:AddSubTab(Name)
             local SubTab = {
                 Name = Name;
                 Type = 'SubTab';
                 Groupboxes = {};
+                Tabboxes = {};
             }
             SubTab.Page, SubTab.Sides = CreateSubPage()
 
@@ -6325,6 +6328,19 @@ function Library:CreateWindow(...)
                 return SubTab:AddGroupbox({ Side = 3; Name = GroupName })
             end
 
+            function SubTab:AddTabbox(Info)
+                return BuildTabbox(SubTab.Sides, SubTab.Tabboxes, Info)
+            end
+            function SubTab:AddLeftTabbox(GroupName)
+                return SubTab:AddTabbox({ Side = 1; Name = GroupName })
+            end
+            function SubTab:AddRightTabbox(GroupName)
+                return SubTab:AddTabbox({ Side = 2; Name = GroupName })
+            end
+            function SubTab:AddMiddleTabbox(GroupName)
+                return SubTab:AddTabbox({ Side = 3; Name = GroupName })
+            end
+
             function SubTab:Show()
                 for _, Other in next, Tab.SubTabList do
                     Other.Page.Visible = false
@@ -6367,12 +6383,11 @@ function Library:CreateWindow(...)
             return SubTab
         end
 
-        function Tab:AddTabbox(Info)
+        BuildTabbox = function(ParentSides, Store, Info)
             local Tabbox = {
                 Tabs = {};
                 Visible = true;
             };
-            local ParentSides = (Tab.ActiveSubTab and Tab.ActiveSubTab.Sides) or BaseSides
 
             local BoxOuter = Library:Create('Frame', {
                 BackgroundColor3 = Library.BackgroundColor;
@@ -6554,10 +6569,16 @@ function Library:CreateWindow(...)
                 end
             end
 
-            Tab.Tabboxes[Info.Name or ''] = Tabbox;
+            Store[Info.Name or ''] = Tabbox;
 
             return Tabbox;
         end;
+
+        function Tab:AddTabbox(Info)
+            local ParentSides = (Tab.ActiveSubTab and Tab.ActiveSubTab.Sides) or BaseSides
+            return BuildTabbox(ParentSides, Tab.Tabboxes, Info)
+        end
+
         function Tab:AddLeftTabbox(Name)
             return Tab:AddTabbox({ Name = Name, Side = 1; });
         end;
