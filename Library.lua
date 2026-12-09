@@ -92,6 +92,7 @@ local Library = {
 
     OpenedFrames = {};
     Popups = {};
+    Warnings = {};
     DependencyBoxes = {};
 
     Signals = {};
@@ -1146,6 +1147,15 @@ function Library:Unload()
         end)
     end
 
+    local OpenWarnings = {}
+    for Index, Warning in next, Library.Warnings or {} do
+        OpenWarnings[Index] = Warning
+    end
+    for _, Warning in next, OpenWarnings do
+        pcall(Warning.Close)
+    end
+    Library.Warnings = {}
+
     if Library.BlurEffect then
         Library.BlurEffect.Enabled = false
         Library.BlurEffect.Size = 0
@@ -1183,6 +1193,7 @@ function Library:Unload()
     Library.Focusables = {}
     Library.Popups = {}
     Library.OpenedFrames = {}
+    Library.Warnings = {}
     Library.DependencyBoxes = {}
     Library.Registry = {}
     Library.RegistryMap = {}
@@ -4888,6 +4899,183 @@ function Library:CreatePopup(Config)
     return Popup
 end
 
+function Library:ShowWarning(Config)
+    if Library.Unloaded then
+        return
+    end
+
+    if type(Config) == 'string' then
+        Config = { Text = Config }
+    end
+    Config = Config or {}
+
+    local Title = type(Config.Title) == 'string' and Config.Title or 'Warning'
+    local Text = type(Config.Text) == 'string' and Config.Text or 'Do you wish to proceed? This action cannot be reverted.'
+    local ConfirmText = type(Config.ConfirmText) == 'string' and Config.ConfirmText or 'Confirm'
+    local CancelText = type(Config.CancelText) == 'string' and Config.CancelText or 'Cancel'
+    local Parent = Library.PopupGui or ScreenGui
+
+    local PanelWidth = 300
+    local TextWidth = PanelWidth - 24
+    local _, TextHeight = Library:GetTextBounds(Text, Library.Font, Library.FontSize, Vector2.new(TextWidth, math.huge))
+    local PanelHeight = 76 + TextHeight
+
+    local Blocker = Library:Create('TextButton', {
+        BackgroundColor3 = Color3.new(0, 0, 0);
+        BackgroundTransparency = 0.45;
+        BorderSizePixel = 0;
+        Size = UDim2.new(1, 0, 1, 0);
+        Text = '';
+        AutoButtonColor = false;
+        ZIndex = 500;
+        Parent = Parent;
+    })
+
+    local Panel = Library:Create('TextButton', {
+        AnchorPoint = Vector2.new(0.5, 0.5);
+        Position = UDim2.fromScale(0.5, 0.5);
+        Size = UDim2.fromOffset(PanelWidth, PanelHeight);
+        BackgroundColor3 = Color3.new(0, 0, 0);
+        BorderSizePixel = 0;
+        Text = '';
+        AutoButtonColor = false;
+        Active = true;
+        ZIndex = 501;
+        Parent = Parent;
+    })
+
+    local Inner = Library:Create('Frame', {
+        BackgroundColor3 = Library.MainColor;
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(1, 1);
+        Size = UDim2.new(1, -2, 1, -2);
+        ZIndex = 502;
+        Parent = Panel;
+    })
+    Library:AddToRegistry(Inner, { BackgroundColor3 = 'MainColor' })
+
+    local AccentBar = Library:Create('Frame', {
+        BackgroundColor3 = Library.AccentColor;
+        BorderSizePixel = 0;
+        Size = UDim2.new(1, 0, 0, 2);
+        ZIndex = 503;
+        Parent = Inner;
+    })
+    Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor' })
+
+    local TitleLabel = Library:CreateLabel({
+        Position = UDim2.fromOffset(12, 8);
+        Size = UDim2.new(1, -24, 0, 16);
+        Text = Title;
+        TextSize = Library.FontSize + 1;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ZIndex = 503;
+        Parent = Inner;
+    })
+    Library:RemoveFromRegistry(TitleLabel)
+    Library:AddToRegistry(TitleLabel, { TextColor3 = 'AccentColor' })
+    TitleLabel.TextColor3 = Library.AccentColor
+
+    Library:CreateLabel({
+        Position = UDim2.fromOffset(12, 30);
+        Size = UDim2.new(1, -24, 0, TextHeight);
+        Text = Text;
+        TextSize = Library.FontSize;
+        TextWrapped = true;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Top;
+        ZIndex = 503;
+        Parent = Inner;
+    })
+
+    local Warning
+
+    local function Close(Confirmed, Silent)
+        if not Warning.Closed then
+            Warning.Closed = true
+        else
+            return
+        end
+
+        for Index = #Library.Warnings, 1, -1 do
+            if Library.Warnings[Index] == Warning then
+                table.remove(Library.Warnings, Index)
+            end
+        end
+
+        if Blocker then
+            Blocker:Destroy()
+        end
+        if Panel then
+            Panel:Destroy()
+        end
+
+        if Silent then
+            return
+        end
+
+        if Confirmed then
+            Library:SafeCallback(Config.OnConfirm)
+        else
+            Library:SafeCallback(Config.OnCancel)
+        end
+    end
+
+    local function MakeButton(Text, Position, Width, TextColor, OnClick)
+        local Outer = Library:Create('Frame', {
+            BackgroundColor3 = Color3.new(0, 0, 0);
+            BorderSizePixel = 0;
+            Position = Position;
+            Size = UDim2.fromOffset(Width, 22);
+            ZIndex = 504;
+            Parent = Inner;
+        })
+
+        local Button = Library:Create('TextButton', {
+            BackgroundColor3 = Library.BackgroundColor;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            Text = Text;
+            TextColor3 = TextColor;
+            TextSize = Library.FontSize;
+            ZIndex = 505;
+            Parent = Outer;
+        })
+        Library:AddToRegistry(Button, { BackgroundColor3 = 'BackgroundColor' })
+        Library:OnHighlight(Button, Button,
+            { BackgroundColor3 = 'MainColor' },
+            { BackgroundColor3 = 'BackgroundColor' }
+        )
+
+        Button.InputBegan:Connect(function(Input)
+            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                OnClick()
+            end
+        end)
+    end
+
+    MakeButton(CancelText, UDim2.new(1, -228, 1, -34), 104, Library.FontColor, function()
+        Close(false)
+    end)
+    MakeButton(ConfirmText, UDim2.new(1, -116, 1, -34), 104, Library.RiskColor, function()
+        Close(true)
+    end)
+
+    Blocker.InputBegan:Connect(function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            Close(false)
+        end
+    end)
+
+    Warning = {
+        Closed = false;
+        Close = function()
+            Close(false, true)
+        end;
+    }
+    table.insert(Library.Warnings, Warning)
+end
+
 function Library:CreatePopupButton(Anchor, Config)
     Config = Config or {}
     local Gear = Library:Create('TextLabel', {
@@ -5137,6 +5325,10 @@ function Library:SetWatermark(Text)
 
     Library.WatermarkText.Text = Text;
 end;
+function Library:SetNotificationSoundVolume(Value)
+    Library.NotificationSoundVolume = math.clamp(tonumber(Value) or 0.25, 0, 1)
+end
+
 function Library:SetNotificationSound(Value)
     Library.NotificationSoundEnabled = Value ~= false
 

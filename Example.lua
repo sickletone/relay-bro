@@ -898,6 +898,21 @@ MenuGroup:AddToggle("NotificationSound", {
 		Library:SetNotificationSound(Value)
 	end,
 })
+
+local NotificationSoundBox = MenuGroup:AddDependencyBox()
+NotificationSoundBox:AddSlider("NotificationSoundVolume", {
+	Text = "Notification volume",
+	Default = Library.NotificationSoundVolume,
+	Min = 0,
+	Max = 1,
+	Rounding = 2,
+	Callback = function(Value)
+		Library:SetNotificationSoundVolume(Value)
+	end,
+})
+NotificationSoundBox:SetupDependencies({
+	{ Options.NotificationSound, true }
+})
 MenuGroup:AddDivider()
 MenuGroup:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
 MenuGroup:AddButton("Unload", function() Library:Unload() end)

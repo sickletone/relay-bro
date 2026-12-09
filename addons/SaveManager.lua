@@ -339,9 +339,8 @@ local SaveManager = {} do
 			lib:Notify(string.format('loaded config %q', name))
 		end)
 
-		-- overwrite config | delete config  (both with two-click confirm in RiskColor)
+		-- overwrite config | delete config
 		local overwriteConfirming, overwriteTimer = false, nil
-		local deleteConfirming,  deleteTimer  = false, nil
 		local overwriteBtn, deleteBtn
 
 		overwriteBtn = section:AddButton('overwrite config', function()
@@ -365,30 +364,26 @@ local SaveManager = {} do
 		end)
 
 		deleteBtn = overwriteBtn:AddButton('delete config', function()
-			if not deleteConfirming then
-				deleteConfirming = true
-				setRisk(deleteBtn, 'are you sure?')
-				if deleteTimer then task.cancel(deleteTimer) end
-				deleteTimer = self:Delay(1.0, function()
-					deleteConfirming = false
-					resetLabel(deleteBtn, 'delete config')
-				end)
-			else
-				if deleteTimer then task.cancel(deleteTimer) end
-				deleteConfirming = false
-				resetLabel(deleteBtn, 'delete config')
-				local name = Options.SaveManager_ConfigList.Value
-				if not name then return lib:Notify('no config selected') end
-				local path = self.Folder .. '/settings/' .. name .. '.json'
-				if isfile(path) then
-					delfile(path)
-					lib:Notify(string.format('deleted config %q', name))
-				else
-					lib:Notify('config file not found')
-				end
-				Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
-				Options.SaveManager_ConfigList:SetValue(nil)
-			end
+			local name = Options.SaveManager_ConfigList.Value
+			if not name then return lib:Notify('no config selected') end
+
+			lib:ShowWarning({
+				Title = 'Delete config',
+				Text = string.format('Do you wish to proceed? The config %q will be deleted and this action cannot be reverted.', name),
+				ConfirmText = 'Delete',
+				CancelText = 'Cancel',
+				OnConfirm = function()
+					local path = self.Folder .. '/settings/' .. name .. '.json'
+					if isfile(path) then
+						delfile(path)
+						lib:Notify(string.format('deleted config %q', name))
+					else
+						lib:Notify('config file not found')
+					end
+					Options.SaveManager_ConfigList:SetValues(self:RefreshConfigList())
+					Options.SaveManager_ConfigList:SetValue(nil)
+				end,
+			})
 		end)
 
 		-- The SubButton (deleteBtn) sizes itself from overwriteBtn.Outer.AbsoluteSize,
