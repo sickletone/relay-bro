@@ -58,7 +58,8 @@ local Library = {
     FontSize = 14,
 
     CornerRadius = UDim.new(0, 3),
-    ScrollBarThickness = 10,
+    ScrollBarThickness = 4,
+    DropdownScrollBarThickness = 14,
 
     IsMobile = InputService.TouchEnabled,
     IsTouchDevice = InputService.TouchEnabled and not InputService.MouseEnabled,
@@ -94,6 +95,7 @@ local Library = {
     Popups = {};
     Warnings = {};
     DependencyBoxes = {};
+    CustomGuis = {};
 
     Signals = {};
     ScreenGui = ScreenGui;
@@ -202,6 +204,13 @@ function Library:SetFontSize(Size)
             end
         end
     end
+
+    for _, Entry in next, Library.TabButtonList do
+        if Entry.Button and Entry.Button.Parent then
+            local Width = Library:GetTextBounds(Entry.Name, Library.Font, Size + 2)
+            Entry.Button.Size = UDim2.new(0, Width + 8 + 4, 1, 0)
+        end
+    end
 end
 
 local function ResolveFont(Font)
@@ -276,6 +285,152 @@ function Library:SetFont(Font)
     if Library.RefreshKeybinds then
         Library:RefreshKeybinds()
     end
+end
+
+function Library:UpdateCorners()
+    local Roots = { Library.ScreenGui, Library.PopupGui, Library.MobileGui }
+    for _, Root in next, Roots do
+        if Root then
+            for _, Descendant in next, Root:GetDescendants() do
+                local Corner = Descendant:FindFirstChildOfClass('UICorner')
+                if Corner then
+                    Corner.CornerRadius = Library.CornerRadius or UDim.new(0, 3)
+                end
+            end
+        end
+    end
+end
+
+function Library:UpdateScrollBars()
+    local Roots = { Library.ScreenGui, Library.PopupGui, Library.MobileGui }
+    for _, Root in next, Roots do
+        if Root then
+            for _, Descendant in next, Root:GetDescendants() do
+                if Descendant:IsA('ScrollingFrame') then
+                    if Descendant:GetAttribute('DropdownScroll') then
+                        Descendant.ScrollBarThickness = Library.DropdownScrollBarThickness
+                    else
+                        Descendant.ScrollBarThickness = Library.ScrollBarThickness
+                    end
+                end
+            end
+        end
+    end
+end
+
+function Library:SetCustomization(Config)
+    if type(Config) ~= 'table' then
+        return
+    end
+
+    for _, Key in next, { 'FontColor', 'MainColor', 'BackgroundColor', 'AccentColor', 'OutlineColor', 'RiskColor' } do
+        if typeof(Config[Key]) == 'Color3' then
+            Library[Key] = Config[Key]
+        end
+    end
+
+    if Config.Font ~= nil then
+        Library:SetFont(Config.Font)
+    end
+
+    if tonumber(Config.FontSize) then
+        Library:SetFontSize(tonumber(Config.FontSize))
+    end
+
+    if typeof(Config.CornerRadius) == 'UDim' then
+        Library.CornerRadius = Config.CornerRadius
+    elseif tonumber(Config.CornerRadius) then
+        Library.CornerRadius = UDim.new(0, tonumber(Config.CornerRadius))
+    end
+
+    if tonumber(Config.ScrollBarThickness) then
+        Library.ScrollBarThickness = tonumber(Config.ScrollBarThickness)
+    end
+
+    if tonumber(Config.DropdownScrollBarThickness) then
+        Library.DropdownScrollBarThickness = tonumber(Config.DropdownScrollBarThickness)
+    end
+
+    if type(Config.UseBlur) == 'boolean' then
+        Library.UseBlur = Config.UseBlur
+    end
+
+    if tonumber(Config.BlurSize) then
+        Library.BlurSize = tonumber(Config.BlurSize)
+    end
+
+    if type(Config.ShowCustomCursor) == 'boolean' then
+        Library.ShowCustomCursor = Config.ShowCustomCursor
+    end
+
+    if type(Config.TextOutlines) == 'boolean' then
+        Library.TextOutlines = Config.TextOutlines
+    end
+
+    if type(Config.NotifyConfig) == 'table' then
+        for Key, Value in next, Config.NotifyConfig do
+            Library.NotifyConfig[Key] = Value
+        end
+    end
+
+    if type(Config.WindowSize) == 'table' and tonumber(Config.WindowSize.Width) and tonumber(Config.WindowSize.Height) then
+        Library.WindowSize = {
+            Width = tonumber(Config.WindowSize.Width);
+            Height = tonumber(Config.WindowSize.Height);
+        }
+        Library:SetWindowSize(Config.WindowSize.Width, Config.WindowSize.Height)
+    end
+
+    if Library.GetDarkerColor then
+        Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
+    end
+
+    Library:UpdateColorsUsingRegistry()
+    Library:UpdateCorners()
+    Library:UpdateScrollBars()
+    Library:UpdateBlur()
+end
+
+function Library:CreateCustomGui(Config)
+    Config = Config or {}
+
+    local Frame = Library:Create('Frame', {
+        Name = Config.Name or 'CustomGui';
+        AnchorPoint = Config.AnchorPoint or Vector2.zero;
+        BackgroundColor3 = Config.BackgroundColor3 or Library.MainColor;
+        BackgroundTransparency = Config.BackgroundTransparency or 0;
+        BorderColor3 = Config.BorderColor3 or Library.OutlineColor;
+        BorderMode = Enum.BorderMode.Inset;
+        BorderSizePixel = 0;
+        Position = Config.Position or UDim2.fromOffset(100, 100);
+        Size = Config.Size or UDim2.fromOffset(220, 120);
+        Visible = Config.Visible ~= false;
+        ZIndex = Config.ZIndex or 1;
+        Parent = Config.Parent or Library.PopupGui or ScreenGui;
+    })
+
+    local RegistryProperties = {}
+    if not Config.BackgroundColor3 then
+        RegistryProperties.BackgroundColor3 = 'MainColor'
+    end
+    if not Config.BorderColor3 then
+        RegistryProperties.BorderColor3 = 'OutlineColor'
+    end
+    if next(RegistryProperties) then
+        Library:AddToRegistry(Frame, RegistryProperties)
+    end
+
+    if Config.Draggable then
+        Library:MakeDraggable(Frame, Config.DragHeight or 20)
+    end
+
+    Library.CustomGuis[Frame.Name] = Frame
+
+    return Frame
+end
+
+function Library:GetCustomGui(Name)
+    return Library.CustomGuis and Library.CustomGuis[Name] or nil
 end
 
 function Library:IsGamepadInput(Input)
@@ -1195,6 +1350,7 @@ function Library:Unload()
     Library.OpenedFrames = {}
     Library.Warnings = {}
     Library.DependencyBoxes = {}
+    Library.CustomGuis = {}
     Library.Registry = {}
     Library.RegistryMap = {}
     Library.HudRegistry = {}
@@ -2326,6 +2482,33 @@ do
             ZIndex = 1;
             Parent = Container;
         });
+    end;
+
+    function Funcs:AddCustomGui(Config)
+        Config = Config or {}
+
+        local Groupbox = self;
+        local Container = Groupbox.Container;
+
+        local Holder = Library:Create('Frame', {
+            Name = Config.Name or 'CustomGui';
+            BackgroundColor3 = Config.BackgroundColor3 or Library.MainColor;
+            BackgroundTransparency = Config.Transparent and 1 or 0;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 0, Config.Height or 60);
+            ZIndex = 5;
+            Parent = Container;
+        })
+
+        if not Config.BackgroundColor3 then
+            Library:AddToRegistry(Holder, { BackgroundColor3 = 'MainColor' })
+        end
+
+        if Groupbox.Resize then
+            Groupbox:Resize()
+        end
+
+        return Holder
     end;
 
     function Funcs:AddRow(Columns)
@@ -4093,12 +4276,17 @@ do
             TopImage = 'rbxasset://textures/ui/Scroll/scroll-middle.png',
             BottomImage = 'rbxasset://textures/ui/Scroll/scroll-middle.png',
 
-            ScrollBarThickness = Library.ScrollBarThickness,
+            ScrollBarThickness = Library.DropdownScrollBarThickness,
             ScrollBarImageColor3 = Library.AccentColor,
         });
         Library:AddToRegistry(Scrolling, {
             ScrollBarImageColor3 = 'AccentColor'
         })
+        Scrolling:SetAttribute('DropdownScroll', true)
+        local ScrollState = { LastScroll = 0 }
+        Scrolling:GetPropertyChangedSignal('CanvasPosition'):Connect(function()
+            ScrollState.LastScroll = tick()
+        end)
 
         Library:Create('UIListLayout', {
             Padding = UDim.new(0, 0);
@@ -4272,8 +4460,34 @@ do
                     Library:AttemptSave();
                 end
 
-                ButtonLabel.InputBegan:Connect(function(Input)
-                    if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+                local PressPosition = nil
+                local PressCanvas = nil
+
+                Button.InputBegan:Connect(function(Input)
+                    if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                        PressPosition = Input.Position
+                        PressCanvas = Scrolling.CanvasPosition
+                    end
+                end);
+
+                Button.InputEnded:Connect(function(Input)
+                    if not PressPosition then
+                        return
+                    end
+                    if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
+                        return
+                    end
+
+                    local StartPosition = PressPosition
+                    local StartCanvas = PressCanvas
+                    PressPosition = nil
+                    PressCanvas = nil
+
+                    local Moved = (Input.Position - StartPosition).Magnitude
+                    local Scrolled = (Scrolling.CanvasPosition - StartCanvas).Magnitude
+                    local RecentScroll = (tick() - (ScrollState.LastScroll or 0)) < 0.15
+
+                    if Moved <= 6 and Scrolled <= 2 and not RecentScroll then
                         ToggleSelection()
                     end
                 end);
@@ -5673,6 +5887,9 @@ function Library:CreateWindow(...)
     if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 0 end
     if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.2 end
 
+    if typeof(Config.Size) ~= 'UDim2' and Library.WindowSize and Library.WindowSize.Width and Library.WindowSize.Height then
+        Config.Size = UDim2.fromOffset(Library.WindowSize.Width, Library.WindowSize.Height)
+    end
     if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(530, 640) end
     if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50) end
 
