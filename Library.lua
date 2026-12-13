@@ -62,6 +62,7 @@ local Library = {
     DropdownScrollBarThickness = 14,
     TabScrollBarThickness = 3,
     SubTabScrollBarThickness = 2,
+    TabBoxScrollBarThickness = 3,
 
     IsMobile = InputService.TouchEnabled,
     IsTouchDevice = InputService.TouchEnabled and not InputService.MouseEnabled,
@@ -315,6 +316,8 @@ function Library:UpdateScrollBars()
                         Descendant.ScrollBarThickness = Library.TabScrollBarThickness
                     elseif Descendant:GetAttribute('SubTabScroll') then
                         Descendant.ScrollBarThickness = Library.SubTabScrollBarThickness
+                    elseif Descendant:GetAttribute('TabBoxScroll') then
+                        Descendant.ScrollBarThickness = Library.TabBoxScrollBarThickness
                     else
                         Descendant.ScrollBarThickness = Library.ScrollBarThickness
                     end
@@ -363,6 +366,10 @@ function Library:SetCustomization(Config)
 
     if tonumber(Config.SubTabScrollBarThickness) then
         Library.SubTabScrollBarThickness = tonumber(Config.SubTabScrollBarThickness)
+    end
+
+    if tonumber(Config.TabBoxScrollBarThickness) then
+        Library.TabBoxScrollBarThickness = tonumber(Config.TabBoxScrollBarThickness)
     end
 
     if type(Config.UseBlur) == 'boolean' then
@@ -997,6 +1004,78 @@ function Library:MakeWheelScrollable(Frame)
         local X = math.clamp(Frame.CanvasPosition.X - Input.Position.Y * 24, 0, Max)
         Frame.CanvasPosition = Vector2.new(X, Frame.CanvasPosition.Y)
     end)
+end
+
+function Library:CreateTabBoxBar(Parent)
+    local Bar = Library:Create('ScrollingFrame', {
+        BackgroundTransparency = 1;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 0, 0, 1);
+        Size = UDim2.new(1, 0, 0, 18);
+        CanvasSize = UDim2.new(0, 0, 0, 0);
+        CanvasPosition = Vector2.new(0, 0);
+        ScrollingDirection = Enum.ScrollingDirection.X;
+        ElasticBehavior = Enum.ElasticBehavior.Never;
+        TopImage = '';
+        BottomImage = '';
+        ScrollBarThickness = Library.TabBoxScrollBarThickness;
+        ScrollBarImageColor3 = Library.AccentColor;
+        ZIndex = 5;
+        Parent = Parent;
+    });
+    Bar:SetAttribute('TabBoxScroll', true)
+    Library:AddToRegistry(Bar, {
+        ScrollBarImageColor3 = 'AccentColor';
+    })
+    Library:MakeWheelScrollable(Bar)
+
+    local Layout = Library:Create('UIListLayout', {
+        FillDirection = Enum.FillDirection.Horizontal;
+        HorizontalAlignment = Enum.HorizontalAlignment.Left;
+        SortOrder = Enum.SortOrder.LayoutOrder;
+        Parent = Bar;
+    })
+
+    local List = { Bar = Bar; Layout = Layout; Buttons = {}; Labels = {}; Widths = {} }
+
+    function List:LayoutButtons()
+        local Count = #self.Buttons
+        if Count == 0 then
+            Bar.CanvasSize = UDim2.new(0, 0, 0, 0)
+            return
+        end
+
+        local Available = Bar.AbsoluteSize.X
+        local Total = 0
+
+        for Index = 1, Count do
+            local Text = self.Labels[Index].Text or ''
+            local Width = math.max(Library:GetTextBounds(Text, Library.Font, Library.FontSize) + 10, 34)
+            self.Widths[Index] = Width
+            Total = Total + Width
+        end
+
+        --Share the full width when every label fits, otherwise scroll the bar.
+        local Scrolling = Available <= 0 or Total > Available - 1
+
+        for Index = 1, Count do
+            local Width = Scrolling and self.Widths[Index] or math.max((Available - 1) / Count, 0)
+            self.Buttons[Index].Size = UDim2.new(0, Width, 1, -1)
+        end
+
+        if Scrolling then
+            Bar.CanvasSize = UDim2.new(0, Total, 0, 0)
+        else
+            Bar.CanvasSize = UDim2.new(0, 0, 0, 0)
+            Bar.CanvasPosition = Vector2.new(0, Bar.CanvasPosition.Y)
+        end
+    end
+
+    Library:TrackedConnect(Bar:GetPropertyChangedSignal('AbsoluteSize'), function()
+        List:LayoutButtons()
+    end)
+
+    return List, Bar
 end
 
 function Library:Create(Class, Properties)
@@ -4969,19 +5048,7 @@ do
         Library:AddToRegistry(BoxInner, {
             BackgroundColor3 = 'BackgroundColor';
         });
-        local TabboxButtons = Library:Create('Frame', {
-            BackgroundTransparency = 1;
-            Position = UDim2.new(0, 0, 0, 1);
-            Size = UDim2.new(1, 0, 0, 18);
-            ZIndex = 5;
-            Parent = BoxInner;
-        });
-        Library:Create('UIListLayout', {
-            FillDirection = Enum.FillDirection.Horizontal;
-            HorizontalAlignment = Enum.HorizontalAlignment.Left;
-            SortOrder = Enum.SortOrder.LayoutOrder;
-            Parent = TabboxButtons;
-        });
+        local TabBarList, TabboxButtons = Library:CreateTabBoxBar(BoxInner)
 
         function Tabbox:SetVisible(Bool)
             Tabbox.Visible = Bool
@@ -5001,7 +5068,8 @@ do
             local Button = Library:Create('Frame', {
                 BackgroundColor3 = Library.MainColor;
                 BorderColor3 = Color3.new(0, 0, 0);
-                Size = UDim2.new(1, 0, 1, 0);
+                Size = UDim2.new(0, 0, 1, -1);
+                LayoutOrder = #TabBarList.Buttons + 1;
                 ZIndex = 6;
                 Parent = TabboxButtons;
             });
@@ -5027,6 +5095,8 @@ do
                 ZIndex = 7;
                 Parent = Button;
             });
+            table.insert(TabBarList.Buttons, Button)
+            table.insert(TabBarList.Labels, ButtonLabel)
             local Container = Library:Create('Frame', {
                 BackgroundTransparency = 1;
                 Position = UDim2.new(0, 4, 0, 20);
@@ -5054,6 +5124,7 @@ do
                 Library.RegistryMap[Button].Properties.BackgroundColor3 = 'BackgroundColor'
 
                 Tab:Resize()
+                Library:ScrollIntoView(TabboxButtons, Button)
             end
 
             function Tab:Hide()
@@ -5065,16 +5136,7 @@ do
             end
 
             function Tab:Resize()
-                local TabCount = 0
-                for _, Other in next, Tabbox.Tabs do
-                    TabCount = TabCount + 1
-                end
-
-                for _, Child in next, TabboxButtons:GetChildren() do
-                    if Child:IsA('GuiObject') then
-                        Child.Size = UDim2.new(1 / TabCount, 0, 1, 0)
-                    end
-                end
+                TabBarList:LayoutButtons()
 
                 if (not Container.Visible) or (not Tabbox.Visible) then
                     return
@@ -6953,25 +7015,14 @@ function Library:CreateWindow(...)
             Library:AddToRegistry(BoxInner, {
                 BackgroundColor3 = 'BackgroundColor';
             });
-            local TabboxButtons = Library:Create('Frame', {
-                BackgroundTransparency = 1;
-                Position = UDim2.new(0, 0, 0, 1);
-                Size = UDim2.new(1, 0, 0, 18);
-                ZIndex = 5;
-                Parent = BoxInner;
-            });
-            Library:Create('UIListLayout', {
-                FillDirection = Enum.FillDirection.Horizontal;
-                HorizontalAlignment = Enum.HorizontalAlignment.Left;
-                SortOrder = Enum.SortOrder.LayoutOrder;
-                Parent = TabboxButtons;
-            });
+            local TabBarList, TabboxButtons = Library:CreateTabBoxBar(BoxInner)
             function Tabbox:AddTab(Name)
                 local Tab = {};
                 local Button = Library:Create('Frame', {
                     BackgroundColor3 = Library.MainColor;
                     BorderColor3 = Color3.new(0, 0, 0);
-                    Size = UDim2.new(0.5, 0, 1, 0);
+                    Size = UDim2.new(0, 0, 1, -1);
+                    LayoutOrder = #TabBarList.Buttons + 1;
                     ZIndex = 6;
                     Parent = TabboxButtons;
                 });
@@ -6997,6 +7048,8 @@ function Library:CreateWindow(...)
                     ZIndex = 7;
                     Parent = Button;
                 });
+                table.insert(TabBarList.Buttons, Button)
+                table.insert(TabBarList.Labels, ButtonLabel)
                 local Block = Library:Create('Frame', {
                     BackgroundColor3 = Library.BackgroundColor;
                     BorderSizePixel = 0;
@@ -7036,6 +7089,7 @@ function Library:CreateWindow(...)
                     Library.RegistryMap[Button].Properties.BackgroundColor3 = 'BackgroundColor';
 
                     Tab:Resize();
+                    Library:ScrollIntoView(TabboxButtons, Button)
                 end;
                 function Tab:Hide()
                     Container.Visible = false;
@@ -7046,16 +7100,7 @@ function Library:CreateWindow(...)
                     Library.RegistryMap[Button].Properties.BackgroundColor3 = 'MainColor';
                 end;
                 function Tab:Resize()
-                    local TabCount = 0;
-                    for _, Tab in next, Tabbox.Tabs do
-                        TabCount = TabCount + 1;
-                    end;
-
-                    for _, Button in next, TabboxButtons:GetChildren() do
-                        if Button:IsA('GuiObject') then
-                            Button.Size = UDim2.new(1 / TabCount, 0, 1, 0);
-                        end;
-                    end;
+                    TabBarList:LayoutButtons()
 
                     if (not Container.Visible) or (not Tabbox.Visible) then
                         return;
