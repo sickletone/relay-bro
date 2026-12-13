@@ -1753,8 +1753,6 @@ do
         });
 
         local function GetPickerArea()
-            local Camera = workspace.CurrentCamera
-            local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
             local Origin, BottomInset = Vector2.zero, Vector2.zero
             local Gui = PickerFrameOuter.Parent
 
@@ -1769,31 +1767,59 @@ do
                         BottomInset = BottomRight
                     end
                 end
+            elseif Gui and not Gui:IsA('ScreenGui') then
+                Origin = Gui.AbsolutePosition
             end
 
-            return Origin, Viewport - Origin - BottomInset
+            return Origin, BottomInset
+        end
+
+        local function GetPickerScale()
+            local AbsSize, SizeY = PickerFrameOuter.AbsoluteSize, PickerFrameOuter.Size.Y.Offset
+            local CurrentScale = PickerScale.Scale
+
+            if AbsSize.Y > 0 and SizeY > 0 and CurrentScale > 0 then
+                return AbsSize.Y / SizeY / CurrentScale
+            end
+
+            local DisplaySize = DisplayFrame.AbsoluteSize
+            if DisplaySize.X > 0 and DisplayFrame.Size.X.Offset > 0 then
+                return DisplaySize.X / DisplayFrame.Size.X.Offset
+            end
+
+            return 1
         end
 
         local function UpdatePickerPosition()
-            local Origin, Area = GetPickerArea()
+            if not PickerFrameOuter.Visible then
+                return
+            end
+
+            local Origin, BottomInset = GetPickerArea()
+            local Camera = workspace.CurrentCamera
+            local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+            local Margin = 4
             local SizeX, SizeY = PickerFrameOuter.Size.X.Offset, PickerFrameOuter.Size.Y.Offset
-            local FitScale = math.min(BaseScale, (Area.X - 8) / SizeX, (Area.Y - 8) / SizeY)
-            FitScale = math.max(FitScale, 0.4)
+            local GuiScale = GetPickerScale()
+            local MinX, MinY = Origin.X + Margin, Origin.Y + Margin
+            local MaxScreenX = Viewport.X - BottomInset.X - Margin
+            local MaxScreenY = Viewport.Y - BottomInset.Y - Margin
+            local AvailableX = math.max(MaxScreenX - MinX, SizeX)
+            local AvailableY = math.max(MaxScreenY - MinY, SizeY)
+            local FitScale = math.min(BaseScale, AvailableX / (SizeX * GuiScale), AvailableY / (SizeY * GuiScale))
+            FitScale = math.max(FitScale, 0.35)
 
             if math.abs(PickerScale.Scale - FitScale) > 0.001 then
                 PickerScale.Scale = FitScale
             end
 
-            local Scale = FitScale
-            local Width = SizeX * Scale
-            local Height = SizeY * Scale
-            local Margin = 4
-            local MinX, MinY = Origin.X + Margin, Origin.Y + Margin
-            local MaxX = math.max(MinX, Origin.X + Area.X - Width - Margin)
-            local MaxY = math.max(MinY, Origin.Y + Area.Y - Height - Margin)
+            local Scale = GuiScale * FitScale
+            local Width, Height = SizeX * Scale, SizeY * Scale
             local AnchorPos, AnchorSize = DisplayFrame.AbsolutePosition, DisplayFrame.AbsoluteSize
             local X = AnchorPos.X
             local Y = AnchorPos.Y + AnchorSize.Y + 4
+            local MaxX = math.max(MinX, MaxScreenX - Width)
+            local MaxY = math.max(MinY, MaxScreenY - Height)
 
             if Y > MaxY then
                 local Above = AnchorPos.Y - Height - 4
@@ -1802,7 +1828,10 @@ do
                 end
             end
 
-            PickerFrameOuter.Position = UDim2.fromOffset(math.clamp(X, MinX, MaxX), math.clamp(Y, MinY, MaxY))
+            PickerFrameOuter.Position = UDim2.fromOffset(
+                (math.clamp(X, MinX, MaxX) - Origin.X) / Scale,
+                (math.clamp(Y, MinY, MaxY) - Origin.Y) / Scale
+            )
         end
 
         DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(UpdatePickerPosition)
@@ -2431,6 +2460,7 @@ do
             UpdateModeButtons()
             ColorPicker:Display()
             UpdatePickerPosition()
+            task.defer(UpdatePickerPosition)
         end
 
         local DisplayLabel = Library:CreateLabel({
@@ -2661,6 +2691,7 @@ do
             PickerFrameOuter.Visible = true;
             Library.OpenedFrames[PickerFrameOuter] = true;
             UpdatePickerPosition();
+            task.defer(UpdatePickerPosition);
         end;
         function ColorPicker:Hide()
             PickerFrameOuter.Visible = false;
