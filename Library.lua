@@ -1741,7 +1741,7 @@ do
             BackgroundColor3 = Color3.new(1, 1, 1);
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18),
-            Size = UDim2.fromOffset(230, (Info.Mode == 'Gradient') and 360 or 304);
+            Size = UDim2.fromOffset(230, (Info.Mode == 'Gradient') and 362 or 304);
             Visible = false;
             ZIndex = 15;
             Parent = Library.PopupGui or ScreenGui,
@@ -2079,7 +2079,7 @@ do
 
         local GradientBarOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
-            Position = UDim2.fromOffset(4, 317);
+            Position = UDim2.fromOffset(4, 319);
             Size = UDim2.new(1, -8, 0, 14);
             ZIndex = 19;
             Parent = PickerFrameInner;
@@ -2259,7 +2259,7 @@ do
             BackgroundColor3 = Library.MainColor;
             BorderColor3 = Library.OutlineColor;
             BorderSizePixel = 1;
-            Position = UDim2.fromOffset(4, 338);
+            Position = UDim2.fromOffset(4, 340);
             Size = UDim2.new(0.5, -6, 0, 16);
             Font = Library.Font;
             Text = '+ stop';
@@ -2278,7 +2278,7 @@ do
             BackgroundColor3 = Library.MainColor;
             BorderColor3 = Library.OutlineColor;
             BorderSizePixel = 1;
-            Position = UDim2.new(0.5, 2, 0, 338);
+            Position = UDim2.new(0.5, 2, 0, 340);
             Size = UDim2.new(0.5, -6, 0, 16);
             Font = Library.Font;
             Text = '- stop';
@@ -2416,7 +2416,7 @@ do
             GradientBarOuter.Visible = IsGradient
             AddStopButton.Visible = IsGradient
             RemoveStopButton.Visible = IsGradient
-            PickerFrameOuter.Size = UDim2.fromOffset(230, IsGradient and 360 or 304)
+            PickerFrameOuter.Size = UDim2.fromOffset(230, IsGradient and 362 or 304)
 
             local Index = 1
             if IsGradient then
