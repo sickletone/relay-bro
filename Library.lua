@@ -2059,6 +2059,7 @@ do
         }
         ColorPicker.SelectedStop = 1
         local StopMarkers = {}
+        local MarkerStops = {}
 
         local function SortStops()
             table.sort(ColorPicker.Stops, function(A, B)
@@ -2126,7 +2127,7 @@ do
                             return
                         end
 
-                        local ActiveStop = Marker.Stop
+                        local ActiveStop = MarkerStops[Marker]
                         if not ActiveStop then
                             return
                         end
@@ -2168,13 +2169,15 @@ do
                     end)
                 end
 
-                Marker.Stop = Stop
+                MarkerStops[Marker] = Stop
                 Marker.Position = UDim2.new(Stop.Position, 0, 0.5, 0)
                 Marker.BackgroundColor3 = (Index == ColorPicker.SelectedStop) and Library.AccentColor or Library.FontColor
             end
 
             for Index = #ColorPicker.Stops + 1, #StopMarkers do
-                StopMarkers[Index]:Destroy()
+                local Marker = StopMarkers[Index]
+                MarkerStops[Marker] = nil
+                Marker:Destroy()
                 StopMarkers[Index] = nil
             end
         end
