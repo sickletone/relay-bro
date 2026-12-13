@@ -2934,8 +2934,11 @@ do
             ZIndex = 14;
             Parent = Library.PopupGui or ScreenGui;
         });
+        local PlaceModeMenu
         ToggleLabel:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()
-            ModeSelectOuter.Position = UDim2.fromOffset(ToggleLabel.AbsolutePosition.X + ToggleLabel.AbsoluteSize.X + 4, ToggleLabel.AbsolutePosition.Y + 1);
+            if ModeSelectOuter.Visible then
+                PlaceModeMenu();
+            end
         end);
         local ModeSelectInner = Library:Create('Frame', {
             BackgroundColor3 = Library.BackgroundColor;
@@ -2973,6 +2976,7 @@ do
 
         local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold' };
         local ModeButtons = {};
+        ModeSelectOuter.Size = UDim2.new(0, 60, 0, #Modes * 15 + 2);
 
         for Idx, Mode in next, Modes do
             local ModeButton = {};
@@ -2993,6 +2997,10 @@ do
 
                 Label.TextColor3 = Library.AccentColor;
                 Library.RegistryMap[Label].Properties.TextColor3 = 'AccentColor';
+
+                if KeyPicker.Update then
+                    KeyPicker:Update();
+                end
 
                 ModeSelectOuter.Visible = false;
             end;
@@ -3218,12 +3226,78 @@ do
             end
         end
 
+        PlaceModeMenu = function()
+            local Camera = workspace.CurrentCamera
+            local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+            local Margin = 4
+            local AbsSize = ModeSelectOuter.AbsoluteSize
+            local PickHeight = PickOuter.Size.Y.Offset
+            local Scale = 1
+
+            if PickHeight > 0 and PickOuter.AbsoluteSize.Y > 0 then
+                Scale = PickOuter.AbsoluteSize.Y / PickHeight
+            end
+
+            local Width = (AbsSize.X > 0) and AbsSize.X or (ModeSelectOuter.Size.X.Offset * Scale)
+            local Height = (AbsSize.Y > 0) and AbsSize.Y or (ModeSelectOuter.Size.Y.Offset * Scale)
+            local AnchorPos, AnchorSize = PickOuter.AbsolutePosition, PickOuter.AbsoluteSize
+            local X = AnchorPos.X
+            local Y = AnchorPos.Y + AnchorSize.Y + 2
+
+            if Y + Height > Viewport.Y - Margin then
+                local Above = AnchorPos.Y - Height - 2
+                if Above >= Margin then
+                    Y = Above
+                end
+            end
+
+            X = math.clamp(X, Margin, math.max(Margin, Viewport.X - Width - Margin))
+            Y = math.clamp(Y, Margin, math.max(Margin, Viewport.Y - Height - Margin))
+
+            local Current = ModeSelectOuter.AbsolutePosition
+            ModeSelectOuter.Position = ModeSelectOuter.Position + UDim2.fromOffset((X - Current.X) / Scale, (Y - Current.Y) / Scale)
+        end
+
+        local function ShowModeMenu()
+            ModeSelectOuter.Visible = true
+            PlaceModeMenu()
+            task.defer(PlaceModeMenu)
+        end
+
         PickOuter.InputBegan:Connect(function(Input)
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
-                StartPicking();
-            elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
-                ModeSelectOuter.Visible = true;
-            end;
+            if Library:MouseIsOverOpenedFrame(Input) then
+                return
+            end
+
+            if Input.UserInputType == Enum.UserInputType.Touch then
+                local Ended = false
+                local Showed = false
+                local EndedConnection
+
+                task.delay(0.4, function()
+                    if not Ended and not Picking then
+                        Showed = true
+                        ShowModeMenu()
+                    end
+                end)
+
+                EndedConnection = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
+                    if EndInput ~= Input then
+                        return
+                    end
+
+                    Ended = true
+                    EndedConnection:Disconnect()
+
+                    if not Showed and not Picking then
+                        StartPicking()
+                    end
+                end)
+            elseif Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                StartPicking()
+            elseif Input.UserInputType == Enum.UserInputType.MouseButton2 then
+                ShowModeMenu()
+            end
         end);
 
         Library:AddFocusable(PickOuter, {
@@ -3257,11 +3331,8 @@ do
 
                 KeyPicker:Update();
             end;
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
-                local AbsPos, AbsSize = ModeSelectOuter.AbsolutePosition, ModeSelectOuter.AbsoluteSize;
-                if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
-                    or Mouse.Y < (AbsPos.Y - 20 - 1) or Mouse.Y > AbsPos.Y + AbsSize.Y then
-
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and ModeSelectOuter.Visible then
+                if not Library:IsPointOverFrame(Library:GetPointerPoint(Input), ModeSelectOuter) then
                     ModeSelectOuter.Visible = false;
                 end;
             end;
