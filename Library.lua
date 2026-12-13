@@ -5208,8 +5208,12 @@ function Library:CreatePopup(Config)
     Config = Config or {}
     local Popup = { Type = 'Popup'; Title = Config.Title or 'Options'; Anchor = nil }
     local Width = Config.Width or 200
+    Popup.Width = Width
+    Popup.Height = Config.Height
+    Popup.Moved = false
 
     local Outer = Library:Create('Frame', {
+        Active = true;
         BackgroundColor3 = Color3.new(0, 0, 0);
         BackgroundTransparency = 0;
         BorderSizePixel = 0;
@@ -5238,6 +5242,7 @@ function Library:CreatePopup(Config)
     Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor' })
 
     local TitleBar = Library:Create('Frame', {
+        Active = true;
         BackgroundColor3 = Library.BackgroundColor;
         BorderSizePixel = 0;
         Position = UDim2.fromOffset(0, 2);
@@ -5321,9 +5326,14 @@ function Library:CreatePopup(Config)
         end
         Anchor = Popup.Anchor
 
+        if Popup.Moved then
+            Popup:ClampToScreen()
+            return
+        end
+
         local Origin, Area = GetScreenArea()
         local Margin = 6
-        local Width = math.max(Outer.Size.X.Offset, 1)
+        local Width = math.max(Popup.Width or Outer.Size.X.Offset, 1)
         local Height = math.max(Outer.Size.Y.Offset, 1)
         local MaxX = math.max(Margin, Area.X - Width - Margin)
         local MaxY = math.max(Margin, Area.Y - Height - Margin)
@@ -5364,10 +5374,24 @@ function Library:CreatePopup(Config)
     function Popup:Resize()
         local ContentHeight = Layout.AbsoluteContentSize.Y
         local _, Area = GetScreenArea()
+        local Margin = 6
+        local MaxWidth = math.max(Area.X - Margin * 2, 120)
+        local MaxHeightValue = math.max(Area.Y - Margin * 2, 100)
         local Limit = math.min(MaxHeight, math.max(Area.Y - 80, 80))
+
+        Popup.Width = math.clamp(Popup.Width or Width, math.min(140, MaxWidth), MaxWidth)
+
         local VisibleHeight = math.min(ContentHeight, Limit)
+        local TotalHeight = 22 + VisibleHeight + 8
+
+        --A size set by the resize grip wins over the automatic content height.
+        if Popup.Height then
+            TotalHeight = math.clamp(Popup.Height, math.min(80, MaxHeightValue), MaxHeightValue)
+            VisibleHeight = math.max(TotalHeight - 30, 8)
+        end
+
         Container.Size = UDim2.new(1, -8, 0, VisibleHeight)
-        Outer.Size = UDim2.fromOffset(Width, 22 + VisibleHeight + 8)
+        Outer.Size = UDim2.fromOffset(Popup.Width, TotalHeight)
 
         if Outer.Visible then
             Popup:ClampToScreen()
@@ -5396,6 +5420,109 @@ function Library:CreatePopup(Config)
         end
     end
 
+    local ResizeGrip = Library:Create('TextButton', {
+        Name = 'ResizeGrip';
+        BackgroundTransparency = 1;
+        BorderSizePixel = 0;
+        AnchorPoint = Vector2.new(1, 1);
+        Position = UDim2.new(1, 0, 1, 0);
+        Size = UDim2.fromOffset(16, 16);
+        Text = '';
+        AutoButtonColor = false;
+        ZIndex = 9;
+        Parent = Outer;
+    })
+    for Index = 1, 3 do
+        local Line = Library:Create('Frame', {
+            BackgroundColor3 = Library.AccentColor;
+            BorderSizePixel = 0;
+            AnchorPoint = Vector2.new(1, 1);
+            Position = UDim2.new(1, -1, 1, -1 - (Index - 1) * 3);
+            Size = UDim2.fromOffset(2 + (Index - 1) * 3, 1);
+            ZIndex = 10;
+            Parent = ResizeGrip;
+        })
+        Library:AddToRegistry(Line, { BackgroundColor3 = 'AccentColor' })
+    end
+
+    function Popup:SetSize(NewWidth, NewHeight)
+        local _, Area = GetScreenArea()
+        local Margin = 6
+        local MaxWidth = math.max(Area.X - Margin * 2, 120)
+        local MaxHeightValue = math.max(Area.Y - Margin * 2, 100)
+
+        Popup.Width = math.clamp(NewWidth, math.min(140, MaxWidth), MaxWidth)
+        Popup.Height = math.clamp(NewHeight, math.min(80, MaxHeightValue), MaxHeightValue)
+        Popup:Resize()
+    end
+
+    local DragInput, DragPosition, DragOrigin = nil, nil, nil
+    local ResizeInput, ResizePosition, ResizeStartSize = nil, nil, nil
+
+    local function BeginDrag(Input)
+        if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+
+        DragInput = Input
+        DragPosition = Input.Position
+        DragOrigin = Outer.Position
+    end
+
+    local function EndDrag()
+        DragInput = nil
+        DragPosition = nil
+        DragOrigin = nil
+    end
+
+    TitleBar.InputBegan:Connect(BeginDrag)
+    Outer.InputBegan:Connect(function(Input)
+        if (Input.Position.Y - Outer.AbsolutePosition.Y) > 20 then
+            return
+        end
+        BeginDrag(Input)
+    end)
+
+    ResizeGrip.InputBegan:Connect(function(Input)
+        if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+
+        ResizeInput = Input
+        ResizePosition = Input.Position
+        ResizeStartSize = Vector2.new(Outer.AbsoluteSize.X, Outer.AbsoluteSize.Y)
+    end)
+
+    Library:TrackedConnect(InputService.InputChanged, function(Input)
+        if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+
+        if DragInput and (Input == DragInput or Input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local Delta = Input.Position - DragPosition
+            Outer.Position = UDim2.new(DragOrigin.X.Scale, DragOrigin.X.Offset + Delta.X, DragOrigin.Y.Scale, DragOrigin.Y.Offset + Delta.Y)
+            Popup.Moved = true
+            Popup:ClampToScreen()
+        end
+
+        if ResizeInput and (Input == ResizeInput or Input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local Delta = Input.Position - ResizePosition
+            Popup:SetSize(ResizeStartSize.X + Delta.X, ResizeStartSize.Y + Delta.Y)
+            Popup:ClampToScreen()
+        end
+    end)
+
+    Library:TrackedConnect(InputService.InputEnded, function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            EndDrag()
+            ResizeInput = nil
+        elseif Input == DragInput then
+            EndDrag()
+        elseif Input == ResizeInput then
+            ResizeInput = nil
+        end
+    end)
+
     CloseButton.InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
             Popup:Hide()
@@ -5413,8 +5540,6 @@ function Library:CreatePopup(Config)
 
         Popup:ClampToScreen()
     end)
-
-    Library:MakeDraggable(Outer, 20)
 
     Popup.Outer = Outer
     Popup.Inner = Inner
