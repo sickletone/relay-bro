@@ -703,9 +703,12 @@ end)
 
 Options.ColorPicker:SetValueRGB(Color3.fromRGB(0, 255, 140))
 
--- ColorPicker gradients
--- Every color picker has a gradient bar with draggable stops.
+-- ColorPicker modes
+-- Every color picker has Solid and Gradient mode buttons.
+-- Solid mode picks one color. Gradient mode picks a color for each stop.
 -- Click a stop to edit its color with the wheel, or use + stop and - stop.
+-- GetMode returns "Solid" or "Gradient". SetMode switches the mode.
+-- Pass Mode = "Gradient" in the info table to open in Gradient mode.
 -- GetGradient returns a ColorSequence.
 -- GetGradientStops returns { { Position = 0, Color = Color3 } }.
 -- SetGradient accepts a ColorSequence and SetGradientStops accepts a stop table.
@@ -713,6 +716,7 @@ Options.ColorPicker:SetValueRGB(Color3.fromRGB(0, 255, 140))
 LeftGroupBox:AddLabel("Gradient"):AddColorPicker("GradientPicker", {
 	Default = Color3.fromRGB(255, 167, 217),
 	Title = "Gradient picker",
+	Mode = "Gradient",
 
 	Callback = function(Value, Transparency)
 		print("[cb] Gradient stop color:", Value, "| Transparency:", Transparency)

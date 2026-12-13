@@ -46,13 +46,14 @@ local SaveManager = {} do
 					end
 				end
 
-				return { type = 'ColorPicker', idx = idx, value = object.Value:ToHex(), transparency = object.Transparency, gradient = Stops, selected = object.SelectedStop }
+				return { type = 'ColorPicker', idx = idx, value = object.Value:ToHex(), transparency = object.Transparency, gradient = Stops, selected = object.SelectedStop, mode = object.Mode }
 			end,
 			Load = function(idx, data)
 				if not Options[idx] then
 					return
 				end
 
+				local LoadedStops = 0
 				if type(data.gradient) == 'table' and type(Options[idx].SetGradientStops) == 'function' then
 					local Stops = {}
 					for _, Stop in next, data.gradient do
@@ -63,10 +64,19 @@ local SaveManager = {} do
 					end
 					if #Stops >= 2 then
 						Options[idx]:SetGradientStops(Stops)
+						LoadedStops = #Stops
 						if tonumber(data.selected) then
-							Options[idx].SelectedStop = math.clamp(math.floor(tonumber(data.selected)), 1, #Stops)
+							Options[idx].SelectedStop = math.clamp(math.floor(tonumber(data.selected)), 1, LoadedStops)
 						end
 					end
+				end
+
+				if type(Options[idx].SetMode) == 'function' then
+					local Mode = data.mode
+					if Mode ~= 'Solid' and Mode ~= 'Gradient' then
+						Mode = (LoadedStops >= 2) and 'Gradient' or 'Solid'
+					end
+					Options[idx]:SetMode(Mode)
 				end
 
 				Options[idx]:SetValueRGB(Color3.fromHex(data.value), Options[idx].HasTransparency and data.transparency or 0)

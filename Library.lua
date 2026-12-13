@@ -1706,6 +1706,7 @@ do
             Transparency = Info.Transparency or 0;
             Type = 'ColorPicker';
             HasTransparency = true;
+            Mode = (Info.Mode == 'Gradient') and 'Gradient' or 'Solid';
             Title = type(Info.Title) == 'string' and Info.Title or 'Color picker',
             Callback = Info.Callback or function(Color) end;
         };
@@ -1740,13 +1741,14 @@ do
             BackgroundColor3 = Color3.new(1, 1, 1);
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18),
-            Size = UDim2.fromOffset(230, 352);
+            Size = UDim2.fromOffset(230, (Info.Mode == 'Gradient') and 360 or 304);
             Visible = false;
             ZIndex = 15;
             Parent = Library.PopupGui or ScreenGui,
         });
+        local BaseScale = Library.IsMobile and 0.78 or 1
         local PickerScale = Library:Create('UIScale', {
-            Scale = Library.IsMobile and 0.78 or 1;
+            Scale = BaseScale;
             Parent = PickerFrameOuter;
         });
 
@@ -1774,9 +1776,17 @@ do
 
         local function UpdatePickerPosition()
             local Origin, Area = GetPickerArea()
-            local Scale = PickerScale.Scale
-            local Width = PickerFrameOuter.Size.X.Offset * Scale
-            local Height = PickerFrameOuter.Size.Y.Offset * Scale
+            local SizeX, SizeY = PickerFrameOuter.Size.X.Offset, PickerFrameOuter.Size.Y.Offset
+            local FitScale = math.min(BaseScale, (Area.X - 8) / SizeX, (Area.Y - 8) / SizeY)
+            FitScale = math.max(FitScale, 0.4)
+
+            if math.abs(PickerScale.Scale - FitScale) > 0.001 then
+                PickerScale.Scale = FitScale
+            end
+
+            local Scale = FitScale
+            local Width = SizeX * Scale
+            local Height = SizeY * Scale
             local Margin = 4
             local MinX, MinY = Origin.X + Margin, Origin.Y + Margin
             local MaxX = math.max(MinX, Origin.X + Area.X - Width - Margin)
@@ -1816,9 +1826,61 @@ do
             ZIndex = 17;
             Parent = PickerFrameInner;
         });
+        local SolidModeButton = Library:Create('TextButton', {
+            BackgroundColor3 = Library.MainColor;
+            BorderColor3 = Library.OutlineColor;
+            BorderSizePixel = 1;
+            Position = UDim2.fromOffset(4, 21);
+            Size = UDim2.new(0.5, -6, 0, 16);
+            Font = Library.Font;
+            Text = 'Solid';
+            TextColor3 = Library.FontColor;
+            TextSize = Library.FontSize - 2;
+            AutoButtonColor = false;
+            ZIndex = 17;
+            Parent = PickerFrameInner;
+        })
+        Library:AddToRegistry(SolidModeButton, {
+            BackgroundColor3 = 'MainColor';
+            BorderColor3 = 'OutlineColor';
+            TextColor3 = 'FontColor';
+        })
+
+        local GradientModeButton = Library:Create('TextButton', {
+            BackgroundColor3 = Library.MainColor;
+            BorderColor3 = Library.OutlineColor;
+            BorderSizePixel = 1;
+            Position = UDim2.new(0.5, 2, 0, 21);
+            Size = UDim2.new(0.5, -6, 0, 16);
+            Font = Library.Font;
+            Text = 'Gradient';
+            TextColor3 = Library.FontColor;
+            TextSize = Library.FontSize - 2;
+            AutoButtonColor = false;
+            ZIndex = 17;
+            Parent = PickerFrameInner;
+        })
+        Library:AddToRegistry(GradientModeButton, {
+            BackgroundColor3 = 'MainColor';
+            BorderColor3 = 'OutlineColor';
+            TextColor3 = 'FontColor';
+        })
+
+        SolidModeButton.InputBegan:Connect(function(Input)
+            if Library:IsTapInput(Input) then
+                ColorPicker:SetMode('Solid')
+            end
+        end)
+
+        GradientModeButton.InputBegan:Connect(function(Input)
+            if Library:IsTapInput(Input) then
+                ColorPicker:SetMode('Gradient')
+            end
+        end)
+
         local SatVibMapOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
-            Position = UDim2.new(0, 4, 0, 25);
+            Position = UDim2.new(0, 4, 0, 42);
             Size = UDim2.new(0, 200, 0, 200);
             ZIndex = 17;
             Parent = PickerFrameInner;
@@ -1858,7 +1920,7 @@ do
 
         local HueSelectorOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
-            Position = UDim2.new(0, 208, 0, 25);
+            Position = UDim2.new(0, 208, 0, 42);
             Size = UDim2.new(0, 15, 0, 200);
             ZIndex = 17;
             Parent = PickerFrameInner;
@@ -1882,7 +1944,7 @@ do
 
         local HueBoxOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
-            Position = UDim2.fromOffset(4, 228),
+            Position = UDim2.fromOffset(4, 245),
             Size = UDim2.new(0.5, -6, 0, 20),
             ZIndex = 18,
             Parent = PickerFrameInner;
@@ -1923,7 +1985,7 @@ do
         Library:ApplyTextStroke(HueBox);
 
         local RgbBoxBase = Library:Create(HueBoxOuter:Clone(), {
-            Position = UDim2.new(0.5, 2, 0, 228),
+            Position = UDim2.new(0.5, 2, 0, 245),
             Size = UDim2.new(0.5, -6, 0, 20),
             Parent = PickerFrameInner
         });
@@ -1935,7 +1997,7 @@ do
         local TransparencyBoxOuter, TransparencyBoxInner, TransparencyFill, TransparencyCursor, TransparencyValue;
 
         local TransparencyLabel = Library:CreateLabel({
-            Position = UDim2.fromOffset(5, 248);
+            Position = UDim2.fromOffset(5, 265);
             Size = UDim2.new(1, -50, 0, 14);
             Text = 'Transparency';
             TextSize = Library.FontSize - 2;
@@ -1946,7 +2008,7 @@ do
         Library:AddToRegistry(TransparencyLabel, { TextColor3 = 'FontColor' });
 
         TransparencyValue = Library:CreateLabel({
-            Position = UDim2.new(1, -45, 0, 248);
+            Position = UDim2.new(1, -45, 0, 265);
             Size = UDim2.fromOffset(40, 14);
             Text = '0%';
             TextSize = Library.FontSize - 2;
@@ -1958,7 +2020,7 @@ do
 
         TransparencyBoxOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
-            Position = UDim2.fromOffset(4, 264);
+            Position = UDim2.fromOffset(4, 283);
             Size = UDim2.new(1, -8, 0, 12);
             ZIndex = 19;
             Parent = PickerFrameInner;
@@ -2005,7 +2067,7 @@ do
         });
 
         local GradientHeader = Library:CreateLabel({
-            Position = UDim2.fromOffset(5, 282);
+            Position = UDim2.fromOffset(5, 299);
             Size = UDim2.new(1, -50, 0, 14);
             Text = 'Gradient';
             TextSize = Library.FontSize - 2;
@@ -2017,8 +2079,8 @@ do
 
         local GradientBarOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
-            Position = UDim2.fromOffset(4, 298);
-            Size = UDim2.new(1, -8, 0, 16);
+            Position = UDim2.fromOffset(4, 317);
+            Size = UDim2.new(1, -8, 0, 14);
             ZIndex = 19;
             Parent = PickerFrameInner;
         })
@@ -2113,7 +2175,7 @@ do
                         BorderColor3 = Color3.new(0, 0, 0);
                         BorderSizePixel = 1;
                         Position = UDim2.new(Stop.Position, 0, 0.5, 0);
-                        Size = UDim2.fromOffset(8, 22);
+                        Size = UDim2.fromOffset(8, 20);
                         Text = '';
                         AutoButtonColor = false;
                         ZIndex = 24;
@@ -2197,8 +2259,9 @@ do
             BackgroundColor3 = Library.MainColor;
             BorderColor3 = Library.OutlineColor;
             BorderSizePixel = 1;
-            Position = UDim2.fromOffset(4, 318);
+            Position = UDim2.fromOffset(4, 338);
             Size = UDim2.new(0.5, -6, 0, 16);
+            Font = Library.Font;
             Text = '+ stop';
             TextColor3 = Library.FontColor;
             TextSize = Library.FontSize - 2;
@@ -2215,8 +2278,9 @@ do
             BackgroundColor3 = Library.MainColor;
             BorderColor3 = Library.OutlineColor;
             BorderSizePixel = 1;
-            Position = UDim2.new(0.5, 2, 0, 318);
+            Position = UDim2.new(0.5, 2, 0, 338);
             Size = UDim2.new(0.5, -6, 0, 16);
+            Font = Library.Font;
             Text = '- stop';
             TextColor3 = Library.FontColor;
             TextSize = Library.FontSize - 2;
@@ -2249,8 +2313,7 @@ do
 
             SortStops()
             ColorPicker.SelectedStop = 1
-            ColorPicker:SetHSVFromRGB(ColorPicker.Stops[1].Color)
-            ColorPicker:Display()
+            ColorPicker:SetMode('Gradient')
         end
 
         function ColorPicker:GetGradientStops()
@@ -2277,7 +2340,7 @@ do
             SortStops()
             ColorPicker.SelectedStop = math.clamp(ColorPicker.SelectedStop, 1, #ColorPicker.Stops)
             ColorPicker:SetHSVFromRGB(ColorPicker.Stops[ColorPicker.SelectedStop].Color)
-            ColorPicker:Display()
+            ColorPicker:Display(true)
         end
 
         function ColorPicker:OnGradientChanged(Func)
@@ -2331,6 +2394,44 @@ do
             ColorPicker:SetHSVFromRGB(ColorPicker.Stops[ColorPicker.SelectedStop].Color)
             ColorPicker:Display()
         end)
+
+        local function UpdateModeButtons()
+            local IsGradient = ColorPicker.Mode == 'Gradient'
+
+            SolidModeButton.TextColor3 = IsGradient and Library.FontColor or Library.AccentColor
+            Library.RegistryMap[SolidModeButton].Properties.TextColor3 = IsGradient and 'FontColor' or 'AccentColor'
+            GradientModeButton.TextColor3 = IsGradient and Library.AccentColor or Library.FontColor
+            Library.RegistryMap[GradientModeButton].Properties.TextColor3 = IsGradient and 'AccentColor' or 'FontColor'
+        end
+
+        function ColorPicker:GetMode()
+            return ColorPicker.Mode
+        end
+
+        function ColorPicker:SetMode(Mode)
+            ColorPicker.Mode = (Mode == 'Gradient') and 'Gradient' or 'Solid'
+            local IsGradient = ColorPicker.Mode == 'Gradient'
+
+            GradientHeader.Visible = IsGradient
+            GradientBarOuter.Visible = IsGradient
+            AddStopButton.Visible = IsGradient
+            RemoveStopButton.Visible = IsGradient
+            PickerFrameOuter.Size = UDim2.fromOffset(230, IsGradient and 360 or 304)
+
+            local Index = 1
+            if IsGradient then
+                Index = math.clamp(ColorPicker.SelectedStop or 1, 1, #ColorPicker.Stops)
+            end
+
+            local Stop = ColorPicker.Stops[Index]
+            if Stop then
+                ColorPicker:SetHSVFromRGB(Stop.Color)
+            end
+
+            UpdateModeButtons()
+            ColorPicker:Display()
+            UpdatePickerPosition()
+        end
 
         local DisplayLabel = Library:CreateLabel({
             Size = UDim2.new(1, 0, 0, 14);
@@ -2503,7 +2604,7 @@ do
             ColorPicker:Display()
         end)
 
-        function ColorPicker:Display()
+        function ColorPicker:Display(SkipStopUpdate)
             ColorPicker.Value = Color3.fromHSV(ColorPicker.Hue, ColorPicker.Sat, ColorPicker.Vib);
             SatVibMap.BackgroundColor3 = Color3.fromHSV(ColorPicker.Hue, 1, 1);
 
@@ -2524,10 +2625,19 @@ do
             RgbBox.Text = table.concat({ math.floor(ColorPicker.Value.R * 255), math.floor(ColorPicker.Value.G * 255), math.floor(ColorPicker.Value.B * 255) }, ', ')
 
             if ColorPicker.Stops then
-                local Stop = ColorPicker.Stops[ColorPicker.SelectedStop]
-                if Stop then
-                    Stop.Color = ColorPicker.Value
+                if not SkipStopUpdate then
+                    local Stop
+                    if ColorPicker.Mode == 'Gradient' then
+                        Stop = ColorPicker.Stops[ColorPicker.SelectedStop]
+                    else
+                        Stop = ColorPicker.Stops[1]
+                    end
+
+                    if Stop then
+                        Stop.Color = ColorPicker.Value
+                    end
                 end
+
                 UpdateGradient()
             end
 
@@ -2714,14 +2824,14 @@ do
         end;
 
         local _OrigDisplay = ColorPicker.Display;
-        ColorPicker.Display = function(self)
-            _OrigDisplay(self);
+        ColorPicker.Display = function(self, ...)
+            _OrigDisplay(self, ...);
             Library:SafeCallback(ColorPicker.TransparencyChanged, ColorPicker.Transparency);
         end;
 
-        task.defer(UpdatePickerPosition);
-        ColorPicker:Display();
         ColorPicker.DisplayFrame = DisplayFrame
+        ColorPicker:SetMode(ColorPicker.Mode)
+        task.defer(UpdatePickerPosition);
 
         Options[Idx] = ColorPicker;
 
