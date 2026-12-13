@@ -327,6 +327,16 @@ function Library:UpdateScrollBars()
     end
 end
 
+function Library:BeginConfigLoad()
+    Library.LoadingConfig = true
+end
+
+function Library:EndConfigLoad()
+    Library.LoadingConfig = nil
+    Library:UpdateScrollBars()
+    Library:UpdateDependencyBoxes()
+end
+
 function Library:SetCustomization(Config)
     if type(Config) ~= 'table' then
         return
@@ -818,6 +828,10 @@ function Library:SafeCallback(f, ...)
 end;
 
 function Library:AttemptSave()
+    if Library.LoadingConfig then
+        return
+    end
+
     if Library.SaveManager then
         Library.SaveManager:Save();
     end;
@@ -1395,27 +1409,55 @@ function Library:OnHighlight(HighlightInstance, Instance, Properties, Properties
     end)
 end;
 
-function Library:MouseIsOverOpenedFrame()
+local function TrackTouch(Input)
+    if Input.UserInputType ~= Enum.UserInputType.Touch then
+        return
+    end
+
+    Library.LastTouchPosition = Vector2.new(Input.Position.X, Input.Position.Y)
+    Library.LastTouchTime = tick()
+end
+
+function Library:GetPointerPoint(Input)
+    if Input and Input.UserInputType == Enum.UserInputType.Touch then
+        return Vector2.new(Input.Position.X, Input.Position.Y)
+    end
+
+    if Library.LastTouchPosition and not InputService.MouseEnabled and (tick() - (Library.LastTouchTime or 0)) < 1 then
+        return Library.LastTouchPosition
+    end
+
+    return Vector2.new(Mouse.X, Mouse.Y)
+end
+
+function Library:IsPointOverFrame(Point, Frame)
+    if not Frame or not Frame.Parent then
+        return false
+    end
+
+    local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize
+    return Point.X >= AbsPos.X and Point.X <= AbsPos.X + AbsSize.X
+        and Point.Y >= AbsPos.Y and Point.Y <= AbsPos.Y + AbsSize.Y
+end
+
+function Library:MouseIsOverOpenedFrame(Input)
+    local Point = Library:GetPointerPoint(Input)
     for Frame, _ in next, Library.OpenedFrames do
-        local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
-        if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
-            and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
+        if Library:IsPointOverFrame(Point, Frame) then
+            return true
+        end
+    end
+end
 
-            return true;
-        end;
-    end;
-end;
-
-function Library:IsMouseOverFrame(Frame)
-    local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
-    if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
-        and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
-
-        return true;
-    end;
-end;
+function Library:IsMouseOverFrame(Frame, Input)
+    return Library:IsPointOverFrame(Library:GetPointerPoint(Input), Frame)
+end
 
 function Library:UpdateDependencyBoxes()
+    if Library.LoadingConfig then
+        return
+    end
+
     for _, Depbox in next, Library.DependencyBoxes do
         Depbox:Update();
     end;
@@ -1500,6 +1542,9 @@ function Library:TrackedConnect(Signal, Callback)
     table.insert(Library.Signals, Connection)
     return Connection
 end
+
+Library:TrackedConnect(InputService.InputBegan, TrackTouch)
+Library:TrackedConnect(InputService.InputChanged, TrackTouch)
 
 function Library:Unload()
     if Library.Unloaded then
@@ -1695,7 +1740,7 @@ do
             BackgroundColor3 = Color3.new(1, 1, 1);
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18),
-            Size = UDim2.fromOffset(230, 280);
+            Size = UDim2.fromOffset(230, 352);
             Visible = false;
             ZIndex = 15;
             Parent = Library.PopupGui or ScreenGui,
@@ -1704,17 +1749,57 @@ do
             Scale = Library.IsMobile and 0.78 or 1;
             Parent = PickerFrameOuter;
         });
-        local function UpdatePickerPosition()
+
+        local function GetPickerArea()
             local Camera = workspace.CurrentCamera
-            local Viewport = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+            local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+            local Origin, BottomInset = Vector2.zero, Vector2.zero
+            local Gui = PickerFrameOuter.Parent
+
+            if Gui and Gui:IsA('ScreenGui') and not Gui.IgnoreGuiInset then
+                local Success, TopLeft, BottomRight = pcall(function()
+                    return game:GetService('GuiService'):GetGuiInset()
+                end)
+
+                if Success and typeof(TopLeft) == 'Vector2' then
+                    Origin = TopLeft
+                    if typeof(BottomRight) == 'Vector2' then
+                        BottomInset = BottomRight
+                    end
+                end
+            end
+
+            return Origin, Viewport - Origin - BottomInset
+        end
+
+        local function UpdatePickerPosition()
+            local Origin, Area = GetPickerArea()
             local Scale = PickerScale.Scale
             local Width = PickerFrameOuter.Size.X.Offset * Scale
             local Height = PickerFrameOuter.Size.Y.Offset * Scale
-            local X = math.clamp(DisplayFrame.AbsolutePosition.X, 4, math.max(4, Viewport.X - Width - 4))
-            local Y = math.clamp(DisplayFrame.AbsolutePosition.Y + 18, 4, math.max(4, Viewport.Y - Height - 4))
-            PickerFrameOuter.Position = UDim2.fromOffset(X, Y)
+            local Margin = 4
+            local MinX, MinY = Origin.X + Margin, Origin.Y + Margin
+            local MaxX = math.max(MinX, Origin.X + Area.X - Width - Margin)
+            local MaxY = math.max(MinY, Origin.Y + Area.Y - Height - Margin)
+            local AnchorPos, AnchorSize = DisplayFrame.AbsolutePosition, DisplayFrame.AbsoluteSize
+            local X = AnchorPos.X
+            local Y = AnchorPos.Y + AnchorSize.Y + 4
+
+            if Y > MaxY then
+                local Above = AnchorPos.Y - Height - 4
+                if Above >= MinY then
+                    Y = Above
+                end
+            end
+
+            PickerFrameOuter.Position = UDim2.fromOffset(math.clamp(X, MinX, MaxX), math.clamp(Y, MinY, MaxY))
         end
+
         DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(UpdatePickerPosition)
+        DisplayFrame:GetPropertyChangedSignal('AbsoluteSize'):Connect(UpdatePickerPosition)
+        if Library.PopupGui then
+            Library:TrackedConnect(Library.PopupGui:GetPropertyChangedSignal('AbsoluteSize'), UpdatePickerPosition)
+        end
 
         local PickerFrameInner = Library:Create('Frame', {
             BackgroundColor3 = Library.BackgroundColor;
@@ -1919,6 +2004,331 @@ do
             Parent = TransparencyBoxInner;
         });
 
+        local GradientHeader = Library:CreateLabel({
+            Position = UDim2.fromOffset(5, 282);
+            Size = UDim2.new(1, -50, 0, 14);
+            Text = 'Gradient';
+            TextSize = Library.FontSize - 2;
+            TextXAlignment = Enum.TextXAlignment.Left;
+            ZIndex = 19;
+            Parent = PickerFrameInner;
+        })
+        Library:AddToRegistry(GradientHeader, { TextColor3 = 'FontColor' })
+
+        local GradientBarOuter = Library:Create('Frame', {
+            BorderColor3 = Color3.new(0, 0, 0);
+            Position = UDim2.fromOffset(4, 298);
+            Size = UDim2.new(1, -8, 0, 16);
+            ZIndex = 19;
+            Parent = PickerFrameInner;
+        })
+
+        local GradientBar = Library:Create('Frame', {
+            BackgroundTransparency = 1;
+            BorderColor3 = Library.OutlineColor;
+            BorderMode = Enum.BorderMode.Inset;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = 20;
+            Parent = GradientBarOuter;
+        })
+        Library:AddToRegistry(GradientBar, { BorderColor3 = 'OutlineColor' })
+
+        Library:Create('ImageLabel', {
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            Image = 'http://www.roblox.com/asset/?id=12978095818';
+            ZIndex = 20;
+            Parent = GradientBar;
+        })
+
+        local GradientPreview = Library:Create('Frame', {
+            BackgroundColor3 = Color3.new(1, 1, 1);
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = 21;
+            Parent = GradientBar;
+        })
+        local GradientPreviewGradient = Library:Create('UIGradient', {
+            Parent = GradientPreview;
+        })
+
+        ColorPicker.Stops = {
+            { Position = 0; Color = ColorPicker.Value };
+            { Position = 1; Color = Color3.new(1, 1, 1) };
+        }
+        ColorPicker.SelectedStop = 1
+        local StopMarkers = {}
+
+        local function SortStops()
+            table.sort(ColorPicker.Stops, function(A, B)
+                return A.Position < B.Position
+            end)
+        end
+
+        local function GetGradientSequence()
+            local Keypoints = {}
+            local LastTime = -1
+
+            for _, Stop in next, ColorPicker.Stops do
+                local Time = math.clamp(Stop.Position, 0, 1)
+                if Time <= LastTime then
+                    Time = math.min(LastTime + 0.01, 1)
+                end
+
+                if Time > LastTime then
+                    table.insert(Keypoints, ColorSequenceKeypoint.new(Time, Stop.Color))
+                    LastTime = Time
+                end
+            end
+
+            if #Keypoints == 0 then
+                table.insert(Keypoints, ColorSequenceKeypoint.new(0, ColorPicker.Value))
+            end
+            if #Keypoints == 1 then
+                table.insert(Keypoints, ColorSequenceKeypoint.new(1, Keypoints[1].Value))
+            end
+
+            return ColorSequence.new(Keypoints)
+        end
+
+        function ColorPicker:GetGradient()
+            return GetGradientSequence()
+        end
+
+        function ColorPicker:GetTransparencySequence()
+            return NumberSequence.new(ColorPicker.Transparency)
+        end
+
+        local UpdateGradient
+
+        local function UpdateStopMarkers()
+            for Index, Stop in next, ColorPicker.Stops do
+                local Marker = StopMarkers[Index]
+                if not Marker then
+                    Marker = Library:Create('TextButton', {
+                        AnchorPoint = Vector2.new(0.5, 0.5);
+                        BackgroundColor3 = Library.FontColor;
+                        BorderColor3 = Color3.new(0, 0, 0);
+                        BorderSizePixel = 1;
+                        Position = UDim2.new(Stop.Position, 0, 0.5, 0);
+                        Size = UDim2.fromOffset(8, 22);
+                        Text = '';
+                        AutoButtonColor = false;
+                        ZIndex = 24;
+                        Parent = GradientBar;
+                    })
+                    StopMarkers[Index] = Marker
+
+                    Library:LockScrollWhileHeld(Marker)
+                    Marker.InputBegan:Connect(function(Input)
+                        if not Library:IsTapInput(Input) then
+                            return
+                        end
+
+                        local ActiveStop = Marker.Stop
+                        if not ActiveStop then
+                            return
+                        end
+
+                        local StopIndex = table.find(ColorPicker.Stops, ActiveStop)
+                        if not StopIndex then
+                            return
+                        end
+
+                        ColorPicker.SelectedStop = StopIndex
+                        ColorPicker:SetHSVFromRGB(ActiveStop.Color)
+                        ColorPicker:Display()
+
+                        local function MoveMarker(PosX)
+                            local MinX = GradientBar.AbsolutePosition.X
+                            local MaxX = MinX + GradientBar.AbsoluteSize.X
+                            local NextPos = math.clamp((PosX - MinX) / math.max(MaxX - MinX, 1), 0, 1)
+                            local Lower = ColorPicker.Stops[StopIndex - 1] and (ColorPicker.Stops[StopIndex - 1].Position + 0.01) or 0
+                            local Upper = ColorPicker.Stops[StopIndex + 1] and (ColorPicker.Stops[StopIndex + 1].Position - 0.01) or 1
+                            ActiveStop.Position = math.clamp(NextPos, Lower, math.max(Lower, Upper))
+                            UpdateGradient()
+                        end
+
+                        MoveMarker(Input.Position.X)
+
+                        local ChangedConnection = Library:TrackedConnect(InputService.InputChanged, function(Change)
+                            if Change == Input or Change.UserInputType == Enum.UserInputType.MouseMovement then
+                                MoveMarker(Change.Position.X)
+                            end
+                        end)
+
+                        local EndedConnection
+                        EndedConnection = Library:TrackedConnect(InputService.InputEnded, function(EndInput)
+                            if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
+                                ChangedConnection:Disconnect()
+                                EndedConnection:Disconnect()
+                            end
+                        end)
+                    end)
+                end
+
+                Marker.Stop = Stop
+                Marker.Position = UDim2.new(Stop.Position, 0, 0.5, 0)
+                Marker.BackgroundColor3 = (Index == ColorPicker.SelectedStop) and Library.AccentColor or Library.FontColor
+            end
+
+            for Index = #ColorPicker.Stops + 1, #StopMarkers do
+                StopMarkers[Index]:Destroy()
+                StopMarkers[Index] = nil
+            end
+        end
+
+        UpdateGradient = function()
+            if #ColorPicker.Stops == 0 then
+                return
+            end
+
+            GradientPreviewGradient.Color = GetGradientSequence()
+            UpdateStopMarkers()
+
+            Library:SafeCallback(ColorPicker.GradientChanged, GetGradientSequence(), ColorPicker.Transparency)
+        end
+
+        local AddStopButton = Library:Create('TextButton', {
+            BackgroundColor3 = Library.MainColor;
+            BorderColor3 = Library.OutlineColor;
+            BorderSizePixel = 1;
+            Position = UDim2.fromOffset(4, 318);
+            Size = UDim2.new(0.5, -6, 0, 16);
+            Text = '+ stop';
+            TextColor3 = Library.FontColor;
+            TextSize = Library.FontSize - 2;
+            ZIndex = 22;
+            Parent = PickerFrameInner;
+        })
+        Library:AddToRegistry(AddStopButton, {
+            BackgroundColor3 = 'MainColor';
+            BorderColor3 = 'OutlineColor';
+            TextColor3 = 'FontColor';
+        })
+
+        local RemoveStopButton = Library:Create('TextButton', {
+            BackgroundColor3 = Library.MainColor;
+            BorderColor3 = Library.OutlineColor;
+            BorderSizePixel = 1;
+            Position = UDim2.new(0.5, 2, 0, 318);
+            Size = UDim2.new(0.5, -6, 0, 16);
+            Text = '- stop';
+            TextColor3 = Library.FontColor;
+            TextSize = Library.FontSize - 2;
+            ZIndex = 22;
+            Parent = PickerFrameInner;
+        })
+        Library:AddToRegistry(RemoveStopButton, {
+            BackgroundColor3 = 'MainColor';
+            BorderColor3 = 'OutlineColor';
+            TextColor3 = 'FontColor';
+        })
+
+        function ColorPicker:SetGradient(Sequence)
+            if typeof(Sequence) ~= 'ColorSequence' then
+                return
+            end
+
+            ColorPicker.Stops = {}
+            for _, Keypoint in next, Sequence.Keypoints do
+                table.insert(ColorPicker.Stops, { Position = Keypoint.Time; Color = Keypoint.Value })
+            end
+
+            if #ColorPicker.Stops < 2 then
+                local Color = Sequence.Keypoints[1] and Sequence.Keypoints[1].Value or Color3.new(1, 1, 1)
+                ColorPicker.Stops = {
+                    { Position = 0; Color = Color };
+                    { Position = 1; Color = Color };
+                }
+            end
+
+            SortStops()
+            ColorPicker.SelectedStop = 1
+            ColorPicker:SetHSVFromRGB(ColorPicker.Stops[1].Color)
+            ColorPicker:Display()
+        end
+
+        function ColorPicker:GetGradientStops()
+            local Stops = {}
+            for Index, Stop in next, ColorPicker.Stops do
+                Stops[Index] = { Position = Stop.Position; Color = Stop.Color }
+            end
+            return Stops
+        end
+
+        function ColorPicker:SetGradientStops(Stops)
+            local NewStops = {}
+            for _, Stop in next, Stops or {} do
+                if type(Stop) == 'table' and tonumber(Stop.Position) and typeof(Stop.Color) == 'Color3' then
+                    table.insert(NewStops, { Position = math.clamp(tonumber(Stop.Position), 0, 1); Color = Stop.Color })
+                end
+            end
+
+            if #NewStops < 2 then
+                return
+            end
+
+            ColorPicker.Stops = NewStops
+            SortStops()
+            ColorPicker.SelectedStop = math.clamp(ColorPicker.SelectedStop, 1, #ColorPicker.Stops)
+            ColorPicker:SetHSVFromRGB(ColorPicker.Stops[ColorPicker.SelectedStop].Color)
+            ColorPicker:Display()
+        end
+
+        function ColorPicker:OnGradientChanged(Func)
+            ColorPicker.GradientChanged = Func
+            Func(GetGradientSequence(), ColorPicker.Transparency)
+        end
+
+        AddStopButton.InputBegan:Connect(function(Input)
+            if not Library:IsTapInput(Input) then
+                return
+            end
+            if #ColorPicker.Stops >= 8 then
+                return
+            end
+
+            local SelectedIndex = math.clamp(ColorPicker.SelectedStop, 1, #ColorPicker.Stops)
+            local Selected = ColorPicker.Stops[SelectedIndex]
+            local NextStop = ColorPicker.Stops[SelectedIndex + 1]
+            if NextStop and (NextStop.Position - Selected.Position) <= 0.02 then
+                return
+            end
+
+            local Upper = NextStop and (NextStop.Position - 0.01) or 1
+            local NewPosition = math.clamp((Selected.Position + (NextStop and NextStop.Position or 1)) / 2, Selected.Position + 0.01, Upper)
+
+            if NewPosition <= Selected.Position then
+                return
+            end
+
+            local NewStop = {
+                Position = NewPosition;
+                Color = NextStop and Selected.Color:Lerp(NextStop.Color, 0.5) or Selected.Color;
+            }
+            table.insert(ColorPicker.Stops, NewStop)
+            SortStops()
+            ColorPicker.SelectedStop = table.find(ColorPicker.Stops, NewStop) or SelectedIndex
+            ColorPicker:SetHSVFromRGB(NewStop.Color)
+            ColorPicker:Display()
+        end)
+
+        RemoveStopButton.InputBegan:Connect(function(Input)
+            if not Library:IsTapInput(Input) then
+                return
+            end
+            if #ColorPicker.Stops <= 2 then
+                return
+            end
+
+            table.remove(ColorPicker.Stops, math.clamp(ColorPicker.SelectedStop, 1, #ColorPicker.Stops))
+            ColorPicker.SelectedStop = math.clamp(ColorPicker.SelectedStop, 1, #ColorPicker.Stops)
+            ColorPicker:SetHSVFromRGB(ColorPicker.Stops[ColorPicker.SelectedStop].Color)
+            ColorPicker:Display()
+        end)
+
         local DisplayLabel = Library:CreateLabel({
             Size = UDim2.new(1, 0, 0, 14);
             Position = UDim2.fromOffset(5, 5);
@@ -2110,6 +2520,14 @@ do
             HueBox.Text = '#' .. ColorPicker.Value:ToHex()
             RgbBox.Text = table.concat({ math.floor(ColorPicker.Value.R * 255), math.floor(ColorPicker.Value.G * 255), math.floor(ColorPicker.Value.B * 255) }, ', ')
 
+            if ColorPicker.Stops then
+                local Stop = ColorPicker.Stops[ColorPicker.SelectedStop]
+                if Stop then
+                    Stop.Color = ColorPicker.Value
+                end
+                UpdateGradient()
+            end
+
             Library:SafeCallback(ColorPicker.Callback, ColorPicker.Value, ColorPicker.Transparency);
             Library:SafeCallback(ColorPicker.Changed, ColorPicker.Value);
         end;
@@ -2214,7 +2632,7 @@ do
             end
         end);
         DisplayFrame.InputBegan:Connect(function(Input)
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame(Input) then
                 if PickerFrameOuter.Visible then
                     ColorPicker:Hide()
                 else
@@ -2261,27 +2679,23 @@ do
         end;
 
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
-                local AbsPos, AbsSize = PickerFrameOuter.AbsolutePosition, PickerFrameOuter.AbsoluteSize;
-                local DFPos = DisplayFrame.AbsolutePosition;
-                local DFSize = DisplayFrame.AbsoluteSize;
+            if Library:IsTapInput(Input) then
+                local Point = Library:GetPointerPoint(Input)
+                local InsidePicker = Library:IsPointOverFrame(Point, PickerFrameOuter)
+                local InsideDisplay = Library:IsPointOverFrame(Point, DisplayFrame)
 
-                if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
-                    or Mouse.Y < DFPos.Y or Mouse.Y > AbsPos.Y + AbsSize.Y then
+                if PickerFrameOuter.Visible and not InsidePicker and not InsideDisplay then
+                    ColorPicker:Hide()
+                end
 
-                    if not (Mouse.X >= DFPos.X and Mouse.X <= DFPos.X + DFSize.X
-                        and Mouse.Y >= DFPos.Y and Mouse.Y <= DFPos.Y + DFSize.Y) then
-                        ColorPicker:Hide();
-                    end
-                end;
-
-                if not Library:IsMouseOverFrame(ContextMenu.Container) then
+                if ContextMenu.Container.Visible and not InsidePicker and not Library:IsPointOverFrame(Point, ContextMenu.Container) then
                     ContextMenu:Hide()
                 end
             end;
 
             if Input.UserInputType == Enum.UserInputType.MouseButton2 and ContextMenu.Container.Visible then
-                if not Library:IsMouseOverFrame(ContextMenu.Container) and not Library:IsMouseOverFrame(DisplayFrame) then
+                local Point = Library:GetPointerPoint(Input)
+                if not Library:IsPointOverFrame(Point, ContextMenu.Container) and not Library:IsPointOverFrame(Point, DisplayFrame) then
                     ContextMenu:Hide()
                 end
             end
@@ -3481,6 +3895,10 @@ do
         function Toggle:OnChanged(Func)
             Toggle.Changed = Func;
             Func(Toggle.Value);
+        end
+
+        function Toggle:SetText(Text)
+            ToggleLabel.Text = tostring(Text)
         end
 
         function Toggle:AddPopup(Config)
@@ -5204,6 +5622,197 @@ do
     end;
 end;
 
+function Library:CreateMiniWindow(Config)
+    Config = Config or {}
+    local Mini = { Type = 'MiniWindow'; Title = Config.Title or 'Window' }
+    local Outer = Library:Create('Frame', {
+        BackgroundColor3 = Color3.new(0, 0, 0);
+        Position = Config.Position or UDim2.fromOffset(220, 120);
+        Size = Config.Size or UDim2.fromOffset(210, 60);
+        Visible = Config.Visible ~= false;
+        ZIndex = Config.ZIndex or 50;
+        Parent = ScreenGui;
+    })
+    local Inner = Library:Create('Frame', {
+        BackgroundColor3 = Library.MainColor;
+        BorderColor3 = Library.OutlineColor;
+        BorderMode = Enum.BorderMode.Inset;
+        Position = UDim2.new(0, 1, 0, 1);
+        Size = UDim2.new(1, -2, 1, -2);
+        ZIndex = 1;
+        Parent = Outer;
+    })
+    Library:AddToRegistry(Inner, {
+        BackgroundColor3 = 'MainColor';
+        BorderColor3 = 'OutlineColor';
+    })
+    local TitleBar = Library:Create('Frame', {
+        BackgroundColor3 = Library.BackgroundColor;
+        BorderSizePixel = 0;
+        Size = UDim2.new(1, 0, 0, 20);
+        ZIndex = 2;
+        Parent = Inner;
+    })
+    Library:AddToRegistry(TitleBar, { BackgroundColor3 = 'BackgroundColor' })
+    local TitleLabel = Library:CreateLabel({
+        Position = UDim2.new(0, 5, 0, 0);
+        Size = UDim2.new(1, -22, 1, 0);
+        TextSize = Library.FontSize;
+        Text = Mini.Title;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ZIndex = 3;
+        Parent = TitleBar;
+    })
+    local CloseButton = Library:CreateLabel({
+        Active = true;
+        Position = UDim2.new(1, -18, 0, 0);
+        Size = UDim2.new(0, 16, 1, 0);
+        TextSize = Library.FontSize;
+        Text = 'X';
+        TextColor3 = Library.AccentColor;
+        ZIndex = 3;
+        Parent = TitleBar;
+    })
+    Library:AddToRegistry(CloseButton, { TextColor3 = 'AccentColor' })
+    local Container = Library:Create('Frame', {
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 4, 0, 22);
+        Size = UDim2.new(1, -8, 0, 0);
+        ZIndex = 2;
+        Parent = Inner;
+    })
+    local Layout = Library:Create('UIListLayout', {
+        FillDirection = Enum.FillDirection.Vertical;
+        SortOrder = Enum.SortOrder.LayoutOrder;
+        Padding = UDim.new(0, 2);
+        Parent = Container;
+    })
+
+    local function GetScreenArea()
+        local Camera = workspace.CurrentCamera
+        local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+        local Origin, BottomInset = Vector2.zero, Vector2.zero
+        local Gui = Outer.Parent
+
+        if Gui and Gui:IsA('ScreenGui') and not Gui.IgnoreGuiInset then
+            local Success, TopLeft, BottomRight = pcall(function()
+                return game:GetService('GuiService'):GetGuiInset()
+            end)
+
+            if Success and typeof(TopLeft) == 'Vector2' then
+                Origin = TopLeft
+                if typeof(BottomRight) == 'Vector2' then
+                    BottomInset = BottomRight
+                end
+            end
+        end
+
+        return Origin, Viewport - Origin - BottomInset
+    end
+
+    function Mini:Place()
+        local Origin, Area = GetScreenArea()
+        local Margin = 6
+        local MaxX = math.max(Origin.X + Margin, Origin.X + Area.X - Outer.Size.X.Offset - Margin)
+        local MaxY = math.max(Origin.Y + Margin, Origin.Y + Area.Y - Outer.Size.Y.Offset - Margin)
+
+        Outer.Position = UDim2.fromOffset(
+            math.clamp(Outer.Position.X.Offset, Origin.X + Margin, MaxX),
+            math.clamp(Outer.Position.Y.Offset, Origin.Y + Margin, MaxY)
+        )
+    end
+
+    function Mini:SetPosition(X, Y)
+        local NewX, NewY = tonumber(X), tonumber(Y)
+        if not NewX or not NewY then
+            return
+        end
+
+        Outer.Position = UDim2.fromOffset(NewX, NewY)
+        Mini:Place()
+    end
+
+    function Mini:GetPosition()
+        return Outer.Position.X.Offset, Outer.Position.Y.Offset
+    end
+
+    function Mini:Resize()
+        Outer.Size = UDim2.fromOffset(Outer.Size.X.Offset, math.max(22 + Layout.AbsoluteContentSize.Y + 8, 34))
+        Mini:Place()
+    end
+
+    function Mini:SetTitle(Title)
+        Mini.Title = Title
+        TitleLabel.Text = Title
+    end
+
+    function Mini:Show()
+        Mini:Resize()
+        Outer.Visible = true
+    end
+
+    function Mini:Hide()
+        Outer.Visible = false
+    end
+
+    function Mini:Toggle()
+        if Outer.Visible then
+            Mini:Hide()
+        else
+            Mini:Show()
+        end
+    end
+
+    function Mini:Destroy()
+        Outer:Destroy()
+    end
+
+    Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
+        Mini:Resize()
+    end)
+
+    Library:TrackedConnect(InputService.InputEnded, function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            if Outer.Visible then
+                Mini:Place()
+            end
+        end
+    end)
+
+    if Library.ScreenGui then
+        Library:TrackedConnect(Library.ScreenGui:GetPropertyChangedSignal('AbsoluteSize'), function()
+            if Outer.Visible then
+                Mini:Place()
+            end
+        end)
+    end
+
+    CloseButton.InputBegan:Connect(function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            Mini:Hide()
+        end
+    end)
+
+    Library:AddFocusable(CloseButton, {
+        Activate = function()
+            Mini:Hide()
+        end
+    })
+
+    Library:MakeDraggable(Outer, 20)
+
+    Mini.Container = Container
+    Mini.Outer = Outer
+    Mini.Inner = Inner
+    Mini.TitleBar = TitleBar
+    setmetatable(Mini, BaseGroupbox)
+
+    Mini:AddBlank(2)
+    Mini:Place()
+
+    return Mini
+end
+
 function Library:CreatePopup(Config)
     Config = Config or {}
     local Popup = { Type = 'Popup'; Title = Config.Title or 'Options'; Anchor = nil }
@@ -5384,7 +5993,6 @@ function Library:CreatePopup(Config)
         local VisibleHeight = math.min(ContentHeight, Limit)
         local TotalHeight = 22 + VisibleHeight + 8
 
-        --A size set by the resize grip wins over the automatic content height.
         if Popup.Height then
             TotalHeight = math.clamp(Popup.Height, math.min(80, MaxHeightValue), MaxHeightValue)
             VisibleHeight = math.max(TotalHeight - 30, 8)
@@ -5562,7 +6170,10 @@ function Library:CreatePopup(Config)
         if Library.PopupClickTime and tick() - Library.PopupClickTime < 0.15 then
             return
         end
-        if Library:IsMouseOverFrame(Outer) then
+        if Library:IsMouseOverFrame(Outer, Input) then
+            return
+        end
+        if Library:MouseIsOverOpenedFrame(Input) then
             return
         end
 
@@ -5906,7 +6517,7 @@ do
 
     local WatermarkOuter = Library:Create('Frame', {
         BackgroundTransparency = 1;
-        Position = UDim2.new(0, 100, 0, -25);
+        Position = UDim2.fromOffset(10, 10);
         Size = UDim2.new(0, 213, 0, 20);
         ZIndex = 200;
         Visible = false;
@@ -6053,7 +6664,35 @@ function Library:SetWatermarkVisibility(Bool)
     end
 
     Library.Watermark.Visible = Bool;
+
+    if Library.WatermarkToggle and Library.WatermarkToggle.TextLabel then
+        local Text = Bool and 'Hide Watermark' or 'Show Watermark'
+        if Library.WatermarkToggle.TextLabel.Text ~= Text then
+            Library.WatermarkToggle.TextLabel.Text = Text
+        end
+    end
 end;
+
+function Library:SetWatermarkPosition(X, Y)
+    if Library.Unloaded or not Library.Watermark then
+        return
+    end
+
+    local NewX, NewY = tonumber(X), tonumber(Y)
+    if not NewX or not NewY then
+        return
+    end
+
+    Library.Watermark.Position = UDim2.fromOffset(NewX, NewY)
+end
+
+function Library:GetWatermarkPosition()
+    if Library.Unloaded or not Library.Watermark then
+        return
+    end
+
+    return Library.Watermark.Position.X.Offset, Library.Watermark.Position.Y.Offset
+end
 
 function Library:SetWatermark(Text)
     if Library.Unloaded or not Library.Watermark then
@@ -6062,7 +6701,11 @@ function Library:SetWatermark(Text)
 
     local X, Y = Library:GetTextBounds(Text, Library.Font, Library.FontSize);
     Library.Watermark.Size = UDim2.new(0, X + 15, 0, (Y * 1.5) + 3);
-    Library:SetWatermarkVisibility(true)
+
+    if not Library.WatermarkShown then
+        Library.WatermarkShown = true
+        Library:SetWatermarkVisibility(true)
+    end
 
     Library.WatermarkText.Text = Text;
 end;

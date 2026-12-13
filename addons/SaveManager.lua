@@ -38,12 +38,38 @@ local SaveManager = {} do
 		},
 		ColorPicker = {
 			Save = function(idx, object)
-				return { type = 'ColorPicker', idx = idx, value = object.Value:ToHex(), transparency = object.Transparency }
+				local Stops = nil
+				if type(object.GetGradientStops) == 'function' then
+					Stops = {}
+					for Index, Stop in next, object:GetGradientStops() do
+						Stops[Index] = { position = Stop.Position, color = Stop.Color:ToHex() }
+					end
+				end
+
+				return { type = 'ColorPicker', idx = idx, value = object.Value:ToHex(), transparency = object.Transparency, gradient = Stops, selected = object.SelectedStop }
 			end,
 			Load = function(idx, data)
-				if Options[idx] then 
-					Options[idx]:SetValueRGB(Color3.fromHex(data.value), Options[idx].HasTransparency and data.transparency or 0)
+				if not Options[idx] then
+					return
 				end
+
+				if type(data.gradient) == 'table' and type(Options[idx].SetGradientStops) == 'function' then
+					local Stops = {}
+					for _, Stop in next, data.gradient do
+						if type(Stop) == 'table' and tonumber(Stop.position) and type(Stop.color) == 'string' then
+							local Color = Color3.fromHex(Stop.color)
+							table.insert(Stops, { Position = tonumber(Stop.position), Color = Color })
+						end
+					end
+					if #Stops >= 2 then
+						Options[idx]:SetGradientStops(Stops)
+						if tonumber(data.selected) then
+							Options[idx].SelectedStop = math.clamp(math.floor(tonumber(data.selected)), 1, #Stops)
+						end
+					end
+				end
+
+				Options[idx]:SetValueRGB(Color3.fromHex(data.value), Options[idx].HasTransparency and data.transparency or 0)
 			end,
 		},
 		KeyPicker = {
@@ -113,6 +139,10 @@ local SaveManager = {} do
 				holdTime = self.Library.MobileConfig.HoldTime;
 				positions = self.Library.MobileConfig.Positions;
 			} or nil;
+			watermark = self.Library and self.Library.Watermark and {
+				x = self.Library.Watermark.Position.X.Offset;
+				y = self.Library.Watermark.Position.Y.Offset;
+			} or nil;
 		}
 
 		for idx, toggle in next, Toggles do
@@ -141,49 +171,70 @@ local SaveManager = {} do
 		if (not name) then
 			return false, 'no config file is selected'
 		end
-		
+
 		local file = self.Folder .. '/settings/' .. name .. '.json'
 		if not isfile(file) then return false, 'invalid file' end
 
 		local success, decoded = pcall(httpService.JSONDecode, httpService, readfile(file))
-		if not success then return false, 'decode error' end
+		if not success or type(decoded) ~= 'table' then return false, 'decode error' end
 
 		local lib = self.Library
-		if lib and type(decoded.window) == 'table' then
-			lib:SetWindowSize(tonumber(decoded.window.width), tonumber(decoded.window.height))
+		local objects = type(decoded.objects) == 'table' and decoded.objects or {}
+
+		local batching = lib and type(lib.BeginConfigLoad) == 'function'
+		if batching then
+			lib:BeginConfigLoad()
 		end
-		if lib and type(decoded.mobile) == 'table' then
-			local mobile = decoded.mobile
-			if tonumber(mobile.width) then lib:SetMobileButtonSize(mobile.width, nil) end
-			if tonumber(mobile.height) then lib:SetMobileButtonSize(nil, mobile.height) end
-			if tonumber(mobile.transparency) then lib:SetMobileTransparency(mobile.transparency) end
-			if mobile.invisible ~= nil then lib:SetMobileInvisible(mobile.invisible) end
-			if type(mobile.clickMode) == 'string' then lib:SetMobileClickMode(mobile.clickMode) end
-			if tonumber(mobile.holdTime) then lib:SetMobileHoldTime(mobile.holdTime) end
-			if mobile.locked ~= nil then lib:SetMobileLocked(mobile.locked) end
-			if type(mobile.positions) == 'table' then
-				for name, position in next, mobile.positions do
-					if type(position) == 'table' then
-						lib:SetMobileButtonPosition(name, position.X, position.Y)
+
+		local loadSuccess = pcall(function()
+			if lib and type(decoded.window) == 'table' then
+				lib:SetWindowSize(tonumber(decoded.window.width), tonumber(decoded.window.height))
+			end
+			if lib and type(decoded.watermark) == 'table' then
+				lib:SetWatermarkPosition(tonumber(decoded.watermark.x), tonumber(decoded.watermark.y))
+			end
+			if lib and type(decoded.mobile) == 'table' then
+				local mobile = decoded.mobile
+				if tonumber(mobile.width) then lib:SetMobileButtonSize(mobile.width, nil) end
+				if tonumber(mobile.height) then lib:SetMobileButtonSize(nil, mobile.height) end
+				if tonumber(mobile.transparency) then lib:SetMobileTransparency(mobile.transparency) end
+				if mobile.invisible ~= nil then lib:SetMobileInvisible(mobile.invisible) end
+				if type(mobile.clickMode) == 'string' then lib:SetMobileClickMode(mobile.clickMode) end
+				if tonumber(mobile.holdTime) then lib:SetMobileHoldTime(mobile.holdTime) end
+				if mobile.locked ~= nil then lib:SetMobileLocked(mobile.locked) end
+				if type(mobile.positions) == 'table' then
+					for name, position in next, mobile.positions do
+						if type(position) == 'table' then
+							lib:SetMobileButtonPosition(name, position.X, position.Y)
+						end
 					end
 				end
 			end
-		end
 
-		if lib then
-			for _, option in next, decoded.objects do
-				if option.idx == 'SilentLoad' then
-					lib:SetSilentLoad(option.value)
-				elseif option.idx == 'AutoLoad' then
-					lib:SetAutoLoad(option.value)
+			if lib then
+				for _, option in next, objects do
+					if option.idx == 'SilentLoad' then
+						lib:SetSilentLoad(option.value)
+					elseif option.idx == 'AutoLoad' then
+						lib:SetAutoLoad(option.value)
+					end
 				end
 			end
+
+			for _, option in next, objects do
+				local Parser = self.Parser[option.type]
+				if Parser then
+					pcall(Parser.Load, option.idx, option)
+				end
+			end
+		end)
+
+		if batching then
+			lib:EndConfigLoad()
 		end
 
-		for _, option in next, decoded.objects do
-			if self.Parser[option.type] then
-				task.spawn(function() self.Parser[option.type].Load(option.idx, option) end) -- task.spawn() so the config loading wont get stuck.
-			end
+		if not loadSuccess then
+			return false, 'load error'
 		end
 
 		return true

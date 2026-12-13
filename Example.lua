@@ -281,6 +281,29 @@ local PopupButton = LeftGroupBox:AddButton({
 	},
 })
 
+-- Mini window (floating window)
+-- A mini window stays open while you use its controls, including color pickers.
+local MiniWindow = Library:CreateMiniWindow({
+	Title = "Mini window",
+	Position = UDim2.fromOffset(730, 80),
+	Size = UDim2.fromOffset(210, 60),
+	Visible = false,
+})
+
+MiniWindow:AddLabel("Floating mini window")
+MiniWindow:AddLabel("Mini window color"):AddColorPicker("MiniWindowColor", {
+	Default = Color3.fromRGB(255, 167, 217),
+	Title = "Mini window color",
+})
+
+LeftGroupBox:AddButton({
+	Text = "Toggle mini window",
+	Func = function()
+		MiniWindow:Toggle()
+	end,
+	Tooltip = "Shows or hides the floating mini window",
+})
+
 --[[
 	NOTE: You can chain the button methods!
 	EXAMPLE:
@@ -680,6 +703,31 @@ end)
 
 Options.ColorPicker:SetValueRGB(Color3.fromRGB(0, 255, 140))
 
+-- ColorPicker gradients
+-- Every color picker has a gradient bar with draggable stops.
+-- Click a stop to edit its color with the wheel, or use + stop and - stop.
+-- GetGradient returns a ColorSequence.
+-- GetGradientStops returns { { Position = 0, Color = Color3 } }.
+-- SetGradient accepts a ColorSequence and SetGradientStops accepts a stop table.
+
+LeftGroupBox:AddLabel("Gradient"):AddColorPicker("GradientPicker", {
+	Default = Color3.fromRGB(255, 167, 217),
+	Title = "Gradient picker",
+
+	Callback = function(Value, Transparency)
+		print("[cb] Gradient stop color:", Value, "| Transparency:", Transparency)
+	end,
+})
+
+Options.GradientPicker:SetGradient(ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 167, 217)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+}))
+
+Options.GradientPicker:OnGradientChanged(function(Sequence)
+	print("[cb] Gradient changed:", Sequence)
+end)
+
 -- Label:AddKeyPicker
 -- Arguments: Idx, Info
 
@@ -890,6 +938,15 @@ local MenuGroup = SettingsTab:AddLeftGroupbox("Menu")
 
 MenuGroup:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end })
 MenuGroup:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = Library.ShowCustomCursor ~= false, Callback = function(Value) Library.ShowCustomCursor = Value end })
+
+local WatermarkToggle = MenuGroup:AddToggle("Watermark", {
+	Text = (Library.Watermark and Library.Watermark.Visible) and "Hide Watermark" or "Show Watermark",
+	Default = (Library.Watermark and Library.Watermark.Visible) or false,
+	Callback = function(Value)
+		Library:SetWatermarkVisibility(Value)
+	end,
+})
+Library.WatermarkToggle = WatermarkToggle
 MenuGroup:AddToggle("NotificationSound", {
 	Text = "Notification sound",
 	Default = Library.NotificationSoundEnabled ~= false,
