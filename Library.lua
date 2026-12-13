@@ -1701,12 +1701,14 @@ do
         local ToggleLabel = self.TextLabel;
         assert(Info.Default, 'AddColorPicker: Missing default value.');
 
+        local AllowGradient = Info.AllowGradient ~= false;
+
         local ColorPicker = {
             Value = Info.Default;
             Transparency = Info.Transparency or 0;
             Type = 'ColorPicker';
             HasTransparency = true;
-            Mode = (Info.Mode == 'Gradient') and 'Gradient' or 'Solid';
+            Mode = (Info.Mode == 'Gradient' and AllowGradient) and 'Gradient' or 'Solid';
             Title = type(Info.Title) == 'string' and Info.Title or 'Color picker',
             Callback = Info.Callback or function(Color) end;
         };
@@ -1741,7 +1743,7 @@ do
             BackgroundColor3 = Color3.new(1, 1, 1);
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18),
-            Size = UDim2.fromOffset(230, (Info.Mode == 'Gradient') and 362 or 304);
+            Size = UDim2.fromOffset(230, (AllowGradient and 304 or 287) + ((Info.Mode == 'Gradient' and AllowGradient) and 58 or 0));
             Visible = false;
             ZIndex = 15;
             Parent = Library.PopupGui or ScreenGui,
@@ -2322,6 +2324,19 @@ do
             TextColor3 = 'FontColor';
         })
 
+        if not AllowGradient then
+            SolidModeButton.Visible = false
+            GradientModeButton.Visible = false
+
+            for _, Frame in next, {
+                SatVibMapOuter, HueSelectorOuter, HueBoxOuter, RgbBoxBase,
+                TransparencyLabel, TransparencyValue, TransparencyBoxOuter,
+                GradientHeader, GradientBarOuter, AddStopButton, RemoveStopButton
+            } do
+                Frame.Position = UDim2.fromOffset(Frame.Position.X.Offset, Frame.Position.Y.Offset - 17)
+            end
+        end
+
         function ColorPicker:SetGradient(Sequence)
             if typeof(Sequence) ~= 'ColorSequence' then
                 return
@@ -2438,6 +2453,10 @@ do
         end
 
         function ColorPicker:SetMode(Mode)
+            if not AllowGradient then
+                Mode = 'Solid'
+            end
+
             ColorPicker.Mode = (Mode == 'Gradient') and 'Gradient' or 'Solid'
             local IsGradient = ColorPicker.Mode == 'Gradient'
 
@@ -2445,7 +2464,7 @@ do
             GradientBarOuter.Visible = IsGradient
             AddStopButton.Visible = IsGradient
             RemoveStopButton.Visible = IsGradient
-            PickerFrameOuter.Size = UDim2.fromOffset(230, IsGradient and 362 or 304)
+            PickerFrameOuter.Size = UDim2.fromOffset(230, (AllowGradient and 304 or 287) + (IsGradient and 58 or 0))
 
             local Index = 1
             if IsGradient then
@@ -2974,7 +2993,7 @@ do
             Parent = KeybindEntry,
         }, true)
 
-        local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold' };
+        local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold', 'None' };
         local ModeButtons = {};
         ModeSelectOuter.Size = UDim2.new(0, 60, 0, #Modes * 15 + 2);
 
@@ -3034,7 +3053,9 @@ do
             PickOuter.Size = UDim2.new(0, (#displayKey > 4) and 44 or 28, 0, 15);
             ContainerLabel.Text = string.format('[%s] %s (%s)', displayKey, Info.Text, KeyPicker.Mode);
             local kbMode = Library.KeybindMode or 'All'
-            if kbMode == 'Active' then
+            if KeyPicker.Mode == 'None' then
+                KeybindEntry.Visible = false
+            elseif kbMode == 'Active' then
                 KeybindEntry.Visible = State == true
             elseif kbMode == 'Toggled' then
                 local parentOn = false
@@ -3069,7 +3090,9 @@ do
             Library.KeybindFrame.Size = UDim2.new(0, math.max(XSize + 10 + 15, 210), 0, YSize + 23)
         end;
         function KeyPicker:GetState()
-            if KeyPicker.Mode == 'Always' then
+            if KeyPicker.Mode == 'None' then
+                return false;
+            elseif KeyPicker.Mode == 'Always' then
                 return true;
             elseif KeyPicker.Mode == 'Hold' then
                 return Library:IsBindPressed(KeyPicker.Value);

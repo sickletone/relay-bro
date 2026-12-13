@@ -690,6 +690,7 @@ LeftGroupBox:AddLabel("Color"):AddColorPicker("ColorPicker", {
 	Default = Color3.new(0, 1, 0), -- Bright green
 	Title = "Some color", -- Optional. Allows you to have a custom color picker title (when you open it)
 	Transparency = 0, -- Optional. Sets the starting transparency for the color picker
+	AllowGradient = false, -- Optional. Hides the Solid and Gradient buttons for a normal color picker
 
 	Callback = function(Value, Transparency)
 		print("[cb] Color changed!", Value, "| Transparency:", Transparency)
@@ -709,6 +710,7 @@ Options.ColorPicker:SetValueRGB(Color3.fromRGB(0, 255, 140))
 -- Click a stop to edit its color with the wheel, or use + stop and - stop.
 -- GetMode returns "Solid" or "Gradient". SetMode switches the mode.
 -- Pass Mode = "Gradient" in the info table to open in Gradient mode.
+-- Pass AllowGradient = false in the info table to hide the gradient controls.
 -- GetGradient returns a ColorSequence.
 -- GetGradientStops returns { { Position = 0, Color = Color3 } }.
 -- SetGradient accepts a ColorSequence and SetGradientStops accepts a stop table.
@@ -746,7 +748,7 @@ LeftGroupBox:AddLabel("Keybind"):AddKeyPicker("KeyPicker", {
 	SyncToggleState = false,
 
 	-- You can define custom Modes but I have never had a use for it.
-	Mode = "Toggle", -- Modes: Always, Toggle, Hold, Press (example down below)
+	Mode = "Toggle", -- Modes: Always, Toggle, Hold, None, Press (example down below)
 
 	Text = "Auto lockpick safes", -- Text to display in the keybind menu
 	NoUI = false, -- Set to true if you want to hide from the Keybind menu,
