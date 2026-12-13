@@ -5144,12 +5144,12 @@ end;
 
 function Library:CreatePopup(Config)
     Config = Config or {}
-    local Popup = { Type = 'Popup'; Title = Config.Title or 'Options' }
+    local Popup = { Type = 'Popup'; Title = Config.Title or 'Options'; Anchor = nil }
     local Width = Config.Width or 200
 
     local Outer = Library:Create('Frame', {
         BackgroundColor3 = Color3.new(0, 0, 0);
-        BackgroundTransparency = 0.08;
+        BackgroundTransparency = 0;
         BorderSizePixel = 0;
         Size = UDim2.fromOffset(Width, 24);
         Visible = false;
@@ -5166,10 +5166,20 @@ function Library:CreatePopup(Config)
     })
     Library:AddToRegistry(Inner, { BackgroundColor3 = 'MainColor' })
 
+    local AccentBar = Library:Create('Frame', {
+        BackgroundColor3 = Library.AccentColor;
+        BorderSizePixel = 0;
+        Size = UDim2.new(1, 0, 0, 2);
+        ZIndex = 6;
+        Parent = Inner;
+    })
+    Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor' })
+
     local TitleBar = Library:Create('Frame', {
         BackgroundColor3 = Library.BackgroundColor;
         BorderSizePixel = 0;
-        Size = UDim2.new(1, 0, 0, 20);
+        Position = UDim2.fromOffset(0, 2);
+        Size = UDim2.new(1, 0, 0, 18);
         ZIndex = 3;
         Parent = Inner;
     })
@@ -5188,7 +5198,7 @@ function Library:CreatePopup(Config)
     local CloseButton = Library:CreateLabel({
         Active = true;
         Position = UDim2.new(1, -18, 0, 0);
-        Size = UDim2.fromOffset(16, 20);
+        Size = UDim2.fromOffset(16, 18);
         TextSize = Library.FontSize;
         Text = 'X';
         TextColor3 = Library.AccentColor;
@@ -5221,11 +5231,85 @@ function Library:CreatePopup(Config)
         Parent = Container;
     })
 
+    local function GetScreenArea()
+        local Camera = workspace.CurrentCamera
+        local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+        local Origin, BottomInset = Vector2.zero, Vector2.zero
+        local Gui = Outer.Parent
+
+        if Gui and Gui:IsA('ScreenGui') and not Gui.IgnoreGuiInset then
+            local Success, TopLeft, BottomRight = pcall(function()
+                return game:GetService('GuiService'):GetGuiInset()
+            end)
+
+            if Success and typeof(TopLeft) == 'Vector2' then
+                Origin = TopLeft
+                if typeof(BottomRight) == 'Vector2' then
+                    BottomInset = BottomRight
+                end
+            end
+        end
+
+        return Origin, Viewport - Origin - BottomInset
+    end
+
+    function Popup:Place(Anchor)
+        if Anchor then
+            Popup.Anchor = Anchor
+        end
+        Anchor = Popup.Anchor
+
+        local Origin, Area = GetScreenArea()
+        local Margin = 6
+        local Width = math.max(Outer.Size.X.Offset, 1)
+        local Height = math.max(Outer.Size.Y.Offset, 1)
+        local MaxX = math.max(Margin, Area.X - Width - Margin)
+        local MaxY = math.max(Margin, Area.Y - Height - Margin)
+        local X, Y
+
+        if Anchor and Anchor.Parent then
+            local AnchorPos, AnchorSize = Anchor.AbsolutePosition - Origin, Anchor.AbsoluteSize
+            X = AnchorPos.X
+            Y = AnchorPos.Y + AnchorSize.Y + 2
+
+            if Y > MaxY then
+                local Above = AnchorPos.Y - Height - 2
+                if Above >= Margin then
+                    Y = Above
+                end
+            end
+        else
+            X = (Area.X - Width) / 2
+            Y = (Area.Y - Height) / 2
+        end
+
+        Outer.Position = UDim2.fromOffset(math.clamp(X, Margin, MaxX), math.clamp(Y, Margin, MaxY))
+    end
+
+    function Popup:ClampToScreen()
+        local _, Area = GetScreenArea()
+        local Margin = 6
+        local MaxX = math.max(Margin, Area.X - Outer.Size.X.Offset - Margin)
+        local MaxY = math.max(Margin, Area.Y - Outer.Size.Y.Offset - Margin)
+        local X = math.clamp(Outer.Position.X.Offset, Margin, MaxX)
+        local Y = math.clamp(Outer.Position.Y.Offset, Margin, MaxY)
+
+        if X ~= Outer.Position.X.Offset or Y ~= Outer.Position.Y.Offset then
+            Outer.Position = UDim2.fromOffset(X, Y)
+        end
+    end
+
     function Popup:Resize()
         local ContentHeight = Layout.AbsoluteContentSize.Y
-        local VisibleHeight = math.min(ContentHeight, MaxHeight)
+        local _, Area = GetScreenArea()
+        local Limit = math.min(MaxHeight, math.max(Area.Y - 80, 80))
+        local VisibleHeight = math.min(ContentHeight, Limit)
         Container.Size = UDim2.new(1, -8, 0, VisibleHeight)
         Outer.Size = UDim2.fromOffset(Width, 22 + VisibleHeight + 8)
+
+        if Outer.Visible then
+            Popup:ClampToScreen()
+        end
     end
     Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
         Popup:Resize()
@@ -5237,12 +5321,9 @@ function Library:CreatePopup(Config)
 
     function Popup:Show(Anchor)
         Popup:Resize()
-        local Viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-        local AnchorPos = Anchor and Anchor.AbsolutePosition or Vector2.new(0, 0)
-        local X = math.clamp(AnchorPos.X, 4, math.max(4, Viewport.X - Outer.Size.X.Offset - 4))
-        local Y = math.clamp(AnchorPos.Y + (Anchor and Anchor.AbsoluteSize.Y or 0) + 2, 4, math.max(4, Viewport.Y - Outer.Size.Y.Offset - 4))
-        Outer.Position = UDim2.fromOffset(X, Y)
+        Popup:Place(Anchor)
         Outer.Visible = true
+        Popup:ClampToScreen()
     end
 
     function Popup:Toggle(Anchor)
@@ -5260,14 +5341,18 @@ function Library:CreatePopup(Config)
     end)
     Library:AddFocusable(CloseButton, { Activate = function() Popup:Hide() end })
 
-    Library:Create('UIGradient', {
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Library:GetDarkerColor(Library.MainColor)),
-            ColorSequenceKeypoint.new(1, Library.MainColor),
-        });
-        Rotation = 90;
-        Parent = Inner;
-    })
+    Library:TrackedConnect(InputService.InputEnded, function(Input)
+        if not Outer.Visible then
+            return
+        end
+        if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+
+        Popup:ClampToScreen()
+    end)
+
+    Library:MakeDraggable(Outer, 20)
 
     Popup.Outer = Outer
     Popup.Inner = Inner
