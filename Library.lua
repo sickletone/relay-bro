@@ -1776,20 +1776,14 @@ do
             return Origin, BottomInset
         end
 
-        local function GetPickerScale()
-            local AbsSize, SizeY = PickerFrameOuter.AbsoluteSize, PickerFrameOuter.Size.Y.Offset
-            local CurrentScale = PickerScale.Scale
+        local function GetPickerBounds()
+            local Origin, BottomInset = GetPickerArea()
+            local Camera = workspace.CurrentCamera
+            local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+            local Margin = 4
 
-            if AbsSize.Y > 0 and SizeY > 0 and CurrentScale > 0 then
-                return AbsSize.Y / SizeY / CurrentScale
-            end
-
-            local DisplaySize = DisplayFrame.AbsoluteSize
-            if DisplaySize.X > 0 and DisplayFrame.Size.X.Offset > 0 then
-                return DisplaySize.X / DisplayFrame.Size.X.Offset
-            end
-
-            return 1
+            return Vector2.new(Origin.X + Margin, Origin.Y + Margin),
+                Vector2.new(Viewport.X - BottomInset.X - Margin, Viewport.Y - BottomInset.Y - Margin)
         end
 
         local function UpdatePickerPosition()
@@ -1797,43 +1791,67 @@ do
                 return
             end
 
-            local Origin, BottomInset = GetPickerArea()
-            local Camera = workspace.CurrentCamera
-            local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
-            local Margin = 4
+            local Min, Max = GetPickerBounds()
+            local Origin = GetPickerArea()
             local SizeX, SizeY = PickerFrameOuter.Size.X.Offset, PickerFrameOuter.Size.Y.Offset
-            local GuiScale = GetPickerScale()
-            local MinX, MinY = Origin.X + Margin, Origin.Y + Margin
-            local MaxScreenX = Viewport.X - BottomInset.X - Margin
-            local MaxScreenY = Viewport.Y - BottomInset.Y - Margin
-            local AvailableX = math.max(MaxScreenX - MinX, SizeX)
-            local AvailableY = math.max(MaxScreenY - MinY, SizeY)
-            local FitScale = math.min(BaseScale, AvailableX / (SizeX * GuiScale), AvailableY / (SizeY * GuiScale))
-            FitScale = math.max(FitScale, 0.35)
+            local FitScale = math.min(BaseScale, (Max.X - Min.X) / SizeX, (Max.Y - Min.Y) / SizeY)
+            FitScale = math.clamp(FitScale, 0.05, BaseScale)
 
             if math.abs(PickerScale.Scale - FitScale) > 0.001 then
                 PickerScale.Scale = FitScale
             end
 
-            local Scale = GuiScale * FitScale
-            local Width, Height = SizeX * Scale, SizeY * Scale
+            local Width, Height = SizeX * FitScale, SizeY * FitScale
             local AnchorPos, AnchorSize = DisplayFrame.AbsolutePosition, DisplayFrame.AbsoluteSize
             local X = AnchorPos.X
             local Y = AnchorPos.Y + AnchorSize.Y + 4
-            local MaxX = math.max(MinX, MaxScreenX - Width)
-            local MaxY = math.max(MinY, MaxScreenY - Height)
+            local MaxX = math.max(Min.X, Max.X - Width)
+            local MaxY = math.max(Min.Y, Max.Y - Height)
 
             if Y > MaxY then
                 local Above = AnchorPos.Y - Height - 4
-                if Above >= MinY then
+                if Above >= Min.Y then
                     Y = Above
                 end
             end
 
             PickerFrameOuter.Position = UDim2.fromOffset(
-                (math.clamp(X, MinX, MaxX) - Origin.X) / Scale,
-                (math.clamp(Y, MinY, MaxY) - Origin.Y) / Scale
+                math.clamp(X, Min.X, MaxX) - Origin.X,
+                math.clamp(Y, Min.Y, MaxY) - Origin.Y
             )
+        end
+
+        local function ClampPickerToScreen()
+            local AbsPos, AbsSize = PickerFrameOuter.AbsolutePosition, PickerFrameOuter.AbsoluteSize
+            local SizeX = PickerFrameOuter.Size.X.Offset
+
+            if AbsSize.X <= 0 or SizeX <= 0 or PickerScale.Scale <= 0 then
+                return
+            end
+
+            local Min, Max = GetPickerBounds()
+            local ParentScale = AbsSize.X / SizeX / PickerScale.Scale
+            local OffsetX, OffsetY = 0, 0
+
+            if AbsPos.X + AbsSize.X > Max.X then
+                OffsetX = (Max.X - (AbsPos.X + AbsSize.X)) / ParentScale
+            end
+            if AbsPos.X < Min.X then
+                OffsetX = (Min.X - AbsPos.X) / ParentScale
+            end
+            if AbsPos.Y + AbsSize.Y > Max.Y then
+                OffsetY = (Max.Y - (AbsPos.Y + AbsSize.Y)) / ParentScale
+            end
+            if AbsPos.Y < Min.Y then
+                OffsetY = (Min.Y - AbsPos.Y) / ParentScale
+            end
+
+            if OffsetX ~= 0 or OffsetY ~= 0 then
+                PickerFrameOuter.Position = UDim2.fromOffset(
+                    PickerFrameOuter.Position.X.Offset + OffsetX,
+                    PickerFrameOuter.Position.Y.Offset + OffsetY
+                )
+            end
         end
 
         DisplayFrame:GetPropertyChangedSignal('AbsolutePosition'):Connect(UpdatePickerPosition)
@@ -1841,6 +1859,12 @@ do
         if Library.PopupGui then
             Library:TrackedConnect(Library.PopupGui:GetPropertyChangedSignal('AbsoluteSize'), UpdatePickerPosition)
         end
+        Library:GiveSignal(RunService.RenderStepped:Connect(function()
+            if PickerFrameOuter.Visible then
+                UpdatePickerPosition()
+                ClampPickerToScreen()
+            end
+        end))
 
         local PickerFrameInner = Library:Create('Frame', {
             BackgroundColor3 = Library.BackgroundColor;
