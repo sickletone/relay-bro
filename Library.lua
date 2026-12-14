@@ -1737,6 +1737,10 @@ do
             Visible = true;
             Parent = DisplayFrame;
         });
+        local DisplayGradient = Library:Create('UIGradient', {
+            Enabled = false;
+            Parent = DisplayFrame;
+        });
 
         local PickerFrameOuter = Library:Create('Frame', {
             Name = 'Color';
@@ -2307,6 +2311,12 @@ do
             GradientPreviewGradient.Color = GetGradientSequence()
             UpdateStopMarkers()
 
+            local ShowGradient = AllowGradient and ColorPicker.Mode == 'Gradient'
+            DisplayGradient.Enabled = ShowGradient
+            if ShowGradient then
+                DisplayGradient.Color = GetGradientSequence()
+            end
+
             Library:SafeCallback(ColorPicker.GradientChanged, GetGradientSequence(), ColorPicker.Transparency)
         end
 
@@ -2681,12 +2691,14 @@ do
             ColorPicker.Value = Color3.fromHSV(ColorPicker.Hue, ColorPicker.Sat, ColorPicker.Vib);
             SatVibMap.BackgroundColor3 = Color3.fromHSV(ColorPicker.Hue, 1, 1);
 
+            local ShowGradient = AllowGradient and ColorPicker.Mode == 'Gradient'
+
             Library:Create(DisplayFrame, {
-                BackgroundColor3 = ColorPicker.Value;
+                BackgroundColor3 = ShowGradient and Color3.new(1, 1, 1) or ColorPicker.Value;
                 BackgroundTransparency = ColorPicker.Transparency;
                 BorderColor3 = Library:GetDarkerColor(ColorPicker.Value);
             });
-            CheckerFrame.Visible = ColorPicker.Transparency > 0;
+            CheckerFrame.Visible = (not ShowGradient) and ColorPicker.Transparency > 0;
             TransparencyFill.BackgroundColor3 = ColorPicker.Value;
             TransparencyCursor.Position = UDim2.new(ColorPicker.Transparency, 0, 0, 0);
             TransparencyValue.Text = tostring(math.floor(ColorPicker.Transparency * 100 + 0.5)) .. '%';
