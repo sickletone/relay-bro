@@ -1140,6 +1140,14 @@ local MenuGroup = SettingsTab:AddLeftGroupbox("Menu")
 
 MenuGroup:AddToggle("KeybindMenuOpen", { Default = Library.KeybindFrame.Visible, Text = "Open Keybind Menu", Callback = function(value) Library.KeybindFrame.Visible = value end })
 MenuGroup:AddToggle("ShowCustomCursor", { Text = "Custom Cursor", Default = Library.ShowCustomCursor ~= false, Callback = function(Value) Library.ShowCustomCursor = Value end })
+MenuGroup:AddDropdown("TabLayout", {
+	Text = "Tab layout",
+	Values = { "Left", "Center", "Right", "Below", "LeftSidebar", "RightSidebar" },
+	Default = Window:GetTabLayout(),
+	Callback = function(Value)
+		Window:SetTabLayout(Value)
+	end,
+})
 
 local WatermarkToggle = MenuGroup:AddToggle("Watermark", {
 	Text = (Library.Watermark and Library.Watermark.Visible) and "Hide Watermark" or "Show Watermark",
