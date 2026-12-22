@@ -20,8 +20,8 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Library:SetOutlinesEnabled(false) -- Same as setting Library.Outlines through the helper.
 -- Library:SetCustomization({ Outlines = false, PanelAccent = true, CornerRadius = 4, FontSize = 13, TextOutlines = false })
 -- Every window has SetTitle, SetSize, SetPosition, SetResizable, SetDraggable, SetLocked, SetPinned, SetTransparency and SetCornerRadius.
--- Panels, sections, mini windows and floating windows have SetTitle, SetIcon, SetAccent, SetCornerRadius, SetSize, SetPosition, SetCollapsed and SetTransparency.
--- Modals have SetTitle, SetMessage, SetWidth, SetAccent and SetCornerRadius.
+-- Panels, sections, mini windows and floating windows have SetTitle, SetIcon, SetIconColor, RemoveIcon, SetAccent, SetCornerRadius, SetSize, SetPosition, SetCollapsed and SetTransparency.
+-- Modals have SetTitle, SetMessage, SetWidth, SetAccent, SetIcon, SetIconColor, RemoveIcon and SetCornerRadius.
 --
 -- Every component has universal methods for script developers:
 -- Visible: SetVisible(Bool), Show(), Hide(), ToggleVisible()
@@ -30,15 +30,70 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Value: GetValue(), SetValue(Value), OnChanged(Func), Refresh()
 -- Colors: SetColor(Color3), GetColor(), SetAccentColor(Color3), SetTextColor(Color3), SetCornerRadius(Radius), SetTransparency(Value)
 -- Layout: SetPosition(X, Y), GetPosition(), SetSize(UDim2 or Height), GetSize()
+-- Icons: SetIcon(Name, Fallback), GetIcon(), SetIconColor(Color3), RemoveIcon()
 -- Events: OnHover(Func), OnLeave(Func)
 -- Theme: SetTheme({ BackgroundColor, TextColor, AccentColor, Font, FontSize })
 -- Other: SetProperty(Name, Value), GetProperty(Name), Destroy()
 --
 -- Component Info tables also accept these optional keys:
 -- Visible, Disabled, BackgroundColor, TextColor, AccentColor, Transparency, CornerRadius, Size, TextSize, Font, OnHover, OnLeave
+-- Icon, IconFallback, IconColor, IconSize
 
--- Icons use the Molto provider. Example: Library:SetIconProvider("lucide")
--- Library:CreateIcon("moon", { Parent = someLabel })
+-- ICONS FOR EVERYTHING
+-- Icons use the Molto provider. An icon name comes from the provider, and the fallback is text used when the icon module cannot load.
+-- Set the provider once before creating UI:
+-- Library:SetIconProvider("lucide")
+--
+-- Plain Roblox instances can get an icon too:
+-- local Icon = Library:CreateIcon("moon", { Parent = someFrame }, "☾")
+-- local Icon = Library:AddIcon(someFrame, "moon", { Fallback = "☾", Color = Color3.fromRGB(255, 255, 255), Size = 14, Side = "Left" })
+-- Library:SetIcon(Icon, "star", "★")
+-- Library:SetIconColor(Icon, Color3.fromRGB(255, 167, 217))
+-- Library:RemoveIcon(Icon)
+-- AddIcon options: Fallback, Color, Size (number or UDim2), TextSize, Side ("Left" or "Right"), AnchorPoint, Position, ZIndex, Visible, Parent, Name.
+-- You can also pass a component handle to Library:AddIcon(Component, "star", { Fallback = "★" }).
+--
+-- Windows, tabs, sub tabs, tabbox tabs, groupboxes, modals, panels, sections, mini windows, floating windows, indicators and widgets accept icons.
+-- local Window = Library:CreateWindow({ Title = "Menu", Icon = "home", IconFallback = "⌂", IconColor = Color3.fromRGB(255, 255, 255) })
+-- Window:SetIcon("settings", "⚙")
+-- Window:SetIconColor(Color3.fromRGB(255, 167, 217))
+-- Window:RemoveIcon()
+-- local Tab = Window:AddTab("Main", "folder", "▸") -- Name, Icon, IconFallback
+-- local Tab = Window:AddTab({ Name = "Main", Icon = "folder", IconFallback = "▸" })
+-- Tab:SetIcon("star", "★")
+-- local SubTab = Tab:AddSubTab("General", "layers", "▤")
+-- local Groupbox = Tab:AddLeftGroupbox("Group", "box", "▣") -- AddRightGroupbox and AddMiddleGroupbox also accept Icon, IconFallback
+-- local Groupbox = Tab:AddGroupbox({ Side = 1, Name = "Group", Icon = "box", IconFallback = "▣", IconColor = Color3.fromRGB(255, 255, 255) })
+-- Groupbox:SetIcon("wrench", "⚒")
+-- Groupbox:SetIconColor(Color3.fromRGB(255, 167, 217))
+-- Groupbox:RemoveIcon()
+-- local Tabbox = Tab:AddRightTabbox({ Name = "Options" })
+-- local BoxTab = Tabbox:AddTab("General", "list", "≡")
+-- local Modal = Library:CreateModal({ Title = "Confirm", Icon = "alert-triangle", IconFallback = "⚠" })
+-- Modal:SetIcon("info", "ⓘ")
+-- local Section = Library:CreateSection({ Title = "Section", Icon = "move", IconFallback = "⠿", IconColor = Color3.fromRGB(255, 255, 255) })
+-- Section:SetIcon("star", "★")
+-- local Panel = Library:CreateFloatingWindow({ Title = "Panel", Icon = "sliders", IconFallback = "≡" })
+-- Panel:SetIcon("settings", "⚙")
+--
+-- Every component accepts Icon, IconFallback, IconColor and IconSize in its Info table.
+-- Every component handle has SetIcon(Name, Fallback), GetIcon(), SetIconColor(Color3) and RemoveIcon().
+-- If you call SetIcon on a component that already has an icon, the icon name changes. RemoveIcon removes it and restores the label position.
+-- LeftGroupBox:AddButton({ Text = "Play", Icon = "play", IconFallback = "▶", IconColor = Color3.fromRGB(255, 255, 255), Func = function() end })
+-- LeftGroupBox:AddToggle("MyToggle", { Text = "Enabled", Icon = "check", IconFallback = "✓", IconSize = 13 })
+-- LeftGroupBox:AddSlider("MySlider", { Text = "Volume", Icon = "volume-2", IconFallback = "♪", Default = 50, Min = 0, Max = 100, Rounding = 0 })
+-- LeftGroupBox:AddDropdown("MyDropdown", { Text = "Mode", Icon = "list", IconFallback = "≡", Values = { "A", "B" }, Default = "A" })
+-- LeftGroupBox:AddInput("MyInput", { Text = "Name", Icon = "user", IconFallback = "👤" })
+-- Labels, segmented controls, radio controls, range sliders, progress bars, text areas, key-value lists, tables, badges and images accept the same keys and methods.
+-- Toggle:AddKeyPicker("Keys", { Text = "Bind", Default = "F", Icon = "keyboard", IconFallback = "⌨" })
+-- Toggle:AddColorPicker("Color", { Default = Color3.fromRGB(255, 167, 217), Icon = "palette", IconFallback = "◉" })
+-- Context menu items already accept Icon and IconFallback in each item table.
+--
+-- Change or remove an icon after creation:
+-- local Button = LeftGroupBox:AddButton({ Text = "Mute", Func = function() end })
+-- Button:SetIcon("volume-x", "✕")
+-- Button:SetIconColor(Color3.fromRGB(255, 167, 217))
+-- Button:RemoveIcon()
 
 -- Notification options. Change these before you create the window.
 Library:SetNotifyConfig({

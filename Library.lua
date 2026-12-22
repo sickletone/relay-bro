@@ -1278,7 +1278,8 @@ function Library:CreateTabBoxBar(Parent)
 
         for Index = 1, Count do
             local Text = self.Labels[Index].Text or ''
-            local Width = math.max(Library:GetTextBounds(Text, Library.Font, Library.FontSize) + 10, 34)
+            local IconWidth = self.Buttons[Index]:GetAttribute('LibraryTabIcon') and 15 or 0
+            local Width = math.max(Library:GetTextBounds(Text, Library.Font, Library.FontSize) + 10 + IconWidth, 34)
             self.Widths[Index] = Width
             Total = Total + Width
         end
@@ -1431,6 +1432,212 @@ function Library:CreateIcon(Name, Properties, Fallback)
         Library:SetIcon(Icon, Name, Fallback)
     end)
     return Icon
+end
+
+function Library:SetIconColor(Object, Color)
+    if not Object or typeof(Color) ~= 'Color3' then
+        return false
+    end
+    Library:SetRegistryColor(Object, 'TextColor3', Color)
+    return true
+end
+
+function Library:RemoveIcon(Object)
+    if not Object then
+        return
+    end
+    if Library.RegistryMap[Object] then
+        Library:RemoveFromRegistry(Object)
+    end
+    pcall(function()
+        Object:Destroy()
+    end)
+end
+
+function Library:AddIcon(Input, Name, Options)
+    if Input == nil or type(Name) ~= 'string' then
+        return nil
+    end
+    if type(Options) == 'string' then
+        Options = { Fallback = Options }
+    end
+    Options = Options or {}
+    if type(Input) == 'table' and type(Input.SetIcon) == 'function' then
+        Input:SetIcon(Name, Options.Fallback)
+        if typeof(Options.Color) == 'Color3' then
+            Input:SetIconColor(Options.Color)
+        end
+        return Input.IconObject, Input
+    end
+    local SizeValue = Options.Size
+    local Size = tonumber(SizeValue) or 16
+    local AnchorPoint = Vector2.new(0, 0.5)
+    local Position = UDim2.new(0, 5, 0.5, 0)
+    if Options.Side == 'Right' or Options.Side == 'Center' then
+        AnchorPoint = Vector2.new(1, 0.5)
+        Position = UDim2.new(1, -5, 0.5, 0)
+    end
+    if typeof(Options.AnchorPoint) == 'Vector2' then
+        AnchorPoint = Options.AnchorPoint
+    end
+    if typeof(Options.Position) == 'UDim2' then
+        Position = Options.Position
+    end
+    local Properties = {
+        Name = Options.Name or 'Icon';
+        BackgroundTransparency = 1;
+        AnchorPoint = AnchorPoint;
+        Position = Position;
+        Size = typeof(SizeValue) == 'UDim2' and SizeValue or UDim2.fromOffset(Size, Size);
+        TextSize = tonumber(Options.TextSize) or Size;
+        ZIndex = tonumber(Options.ZIndex) or 10;
+        Visible = Options.Visible ~= false;
+        Parent = Options.Parent or Input;
+    }
+    local Icon = Library:CreateIcon(Name, Properties, Options.Fallback or Options.IconFallback or '•')
+    if typeof(Options.Color) == 'Color3' then
+        Library:SetRegistryColor(Icon, 'TextColor3', Options.Color)
+    end
+    return Icon
+end
+
+function Library:AttachHeaderIcon(Target, Host, Label, Config)
+    if not Target or not Host then
+        return Target
+    end
+    Config = Config or {}
+    if type(Target.SetIcon) ~= 'function' then
+        local Size = tonumber(Config.Size) or 14
+        local X = tonumber(Config.X) or 4
+        local Offset = Size + 2
+        local BasePosition = Label and Label.Position
+        local BaseSize = Label and Label.Size
+        local DefaultFallback = Config.IconFallback or Config.Fallback or '•'
+
+        local function ApplyLayout(Icon, HasIcon)
+            if Label and Config.Shift ~= false and BasePosition and BaseSize then
+                if HasIcon then
+                    Label.Position = UDim2.new(BasePosition.X.Scale, BasePosition.X.Offset + Offset, BasePosition.Y.Scale, BasePosition.Y.Offset)
+                    Label.Size = UDim2.new(BaseSize.X.Scale, BaseSize.X.Offset - Offset, BaseSize.Y.Scale, BaseSize.Y.Offset)
+                else
+                    Label.Position = BasePosition
+                    Label.Size = BaseSize
+                end
+            end
+            if Config.OnChange then
+                Library:SafeCallback(Config.OnChange, Target, Icon, HasIcon)
+            end
+        end
+
+        function Target:SetIcon(Name, Fallback)
+            if Name == nil or Name == false or Name == '' then
+                if self.IconObject then
+                    Library:RemoveIcon(self.IconObject)
+                    self.IconObject = nil
+                end
+                self.Icon = nil
+                ApplyLayout(nil, false)
+                return self
+            end
+            if type(Name) ~= 'string' then
+                return self
+            end
+            self.Icon = Name
+            if not self.IconObject or not self.IconObject.Parent then
+                local AnchorPoint = typeof(Config.AnchorPoint) == 'Vector2' and Config.AnchorPoint or Vector2.new(0, 0.5)
+                local Position = typeof(Config.Position) == 'UDim2' and Config.Position or UDim2.new(0, X, 0.5, 0)
+                local Icon = Library:CreateIcon(Name, {
+                    Name = 'Icon';
+                    BackgroundTransparency = 1;
+                    AnchorPoint = AnchorPoint;
+                    Position = Position;
+                    Size = UDim2.fromOffset(Size, Size);
+                    TextSize = Size;
+                    ZIndex = tonumber(Config.ZIndex) or 9;
+                    Parent = Host;
+                }, Fallback or DefaultFallback)
+                Library:AddToRegistry(Icon, { TextColor3 = 'FontColor' })
+                if typeof(self.IconColor) == 'Color3' then
+                    Library:SetRegistryColor(Icon, 'TextColor3', self.IconColor)
+                end
+                self.IconObject = Icon
+                if Config.OnIcon then
+                    Library:SafeCallback(Config.OnIcon, self, Icon)
+                end
+                ApplyLayout(Icon, true)
+            else
+                local Icon = self.IconObject
+                task.spawn(function()
+                    if Icon and Icon.Parent then
+                        Library:SetIcon(Icon, Name, Fallback or DefaultFallback)
+                    end
+                end)
+            end
+            if self.IconObject then
+                self.IconObject.Visible = self.Visible ~= false
+            end
+            return self
+        end
+
+        function Target:GetIcon()
+            return self.Icon
+        end
+
+        function Target:RemoveIcon()
+            return self:SetIcon(nil)
+        end
+
+        function Target:SetIconColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.IconColor = Color
+            if self.IconObject then
+                Library:SetRegistryColor(self.IconObject, 'TextColor3', Color)
+            end
+            return self
+        end
+    end
+
+    if typeof(Config.IconColor) == 'Color3' then
+        Target:SetIconColor(Config.IconColor)
+    end
+    if Config.Icon ~= nil and Config.Icon ~= false and Config.Icon ~= '' then
+        Target:SetIcon(Config.Icon, Config.IconFallback or Config.Fallback)
+    end
+    return Target
+end
+
+function Library:SetupGroupboxIcon(Groupbox, BoxOuter, BoxInner, GroupboxLabel, Info)
+    Info = Info or {}
+    Groupbox.Outer = Groupbox.Outer or BoxOuter
+    Groupbox.Inner = Groupbox.Inner or BoxInner
+    Groupbox.Label = Groupbox.Label or GroupboxLabel
+    Groupbox.Name = Groupbox.Name or Info.Name
+    if not Groupbox.SetTitle then
+        function Groupbox:SetTitle(Title)
+            self.Name = tostring(Title or '')
+            if GroupboxLabel then
+                GroupboxLabel.Text = self.Name
+            end
+            return self
+        end
+    end
+    if not Groupbox.GetTitle then
+        function Groupbox:GetTitle()
+            return self.Name
+        end
+    end
+    Library:AttachHeaderIcon(Groupbox, BoxInner, GroupboxLabel, {
+        X = 4;
+        Size = 14;
+        Shift = true;
+        ZIndex = 5;
+        Icon = Info.Icon;
+        IconFallback = Info.IconFallback;
+        IconColor = Info.IconColor;
+    })
+    return Groupbox
 end
 
 function Library:ApplyTextStroke(Inst)
@@ -1825,6 +2032,11 @@ end
 
 function Library:AddComponentAPI(Component, Config)
     Config = Config or {}
+    local Info = Config.Info
+    local InfoIcon = type(Info) == 'table' and Info.Icon or nil
+    local InfoFallback = type(Info) == 'table' and Info.IconFallback or nil
+    local InfoColor = type(Info) == 'table' and Info.IconColor or nil
+    local InfoSize = type(Info) == 'table' and Info.IconSize or nil
     local Root = Config.Frame or Config.Root or Component.Frame or Component.Outer
     local Label = Config.Label or Component.Label or Component.TextLabel or Component.DisplayLabel
     local Extra = Config.ExtraFrames or {}
@@ -1841,6 +2053,19 @@ function Library:AddComponentAPI(Component, Config)
     Component.Destroyed = Component.Destroyed or false
     if Config.Text ~= nil and Component.Text == nil then
         Component.Text = Config.Text
+    end
+    local DesiredIcon = InfoIcon or Config.Icon or Component.Icon
+    local DesiredIconFallback = InfoFallback or Config.IconFallback or Component.IconFallback
+    local DesiredIconColor = InfoColor or Config.IconColor or Component.IconColor
+    local DesiredIconSize = tonumber(InfoSize or Config.IconSize or Component.IconSize)
+    if DesiredIconSize then
+        Component.IconSize = DesiredIconSize
+    end
+    if typeof(DesiredIconColor) == 'Color3' then
+        Component.IconColor = DesiredIconColor
+    end
+    if DesiredIconFallback ~= nil then
+        Component.IconFallback = DesiredIconFallback
     end
 
     local function Resize()
@@ -1873,6 +2098,9 @@ function Library:AddComponentAPI(Component, Config)
                 if Frame then
                     pcall(function() Frame.Visible = Visible end)
                 end
+            end
+            if self.IconObject then
+                self.IconObject.Visible = Visible
             end
             if Config.OnVisibility then
                 Library:SafeCallback(Config.OnVisibility, self, Visible)
@@ -2154,6 +2382,124 @@ function Library:AddComponentAPI(Component, Config)
             return self
         end
     end
+    local function GetIconParent()
+        if Config.IconParent ~= nil then
+            if type(Config.IconParent) == 'function' then
+                local Success, Parent = pcall(Config.IconParent, Component)
+                if Success and Parent then
+                    return Parent
+                end
+            elseif Config.IconParent then
+                return Config.IconParent
+            end
+        end
+        if Component.IconParent then
+            return Component.IconParent
+        end
+        if Label then
+            return Label
+        end
+        return Root
+    end
+
+    local function ApplyDefaultIconLayout(Icon)
+        if not Icon then
+            return
+        end
+        if Label and Icon.Parent == Label then
+            Icon.AnchorPoint = Vector2.new(1, 0.5)
+            Icon.Position = UDim2.new(1, -1, 0.5, 0)
+        else
+            Icon.AnchorPoint = Vector2.new(0, 0.5)
+            Icon.Position = UDim2.new(0, 3, 0.5, 0)
+        end
+    end
+
+    local function ApplyIconState(Icon, HasIcon)
+        if Config.OnIcon then
+            Library:SafeCallback(Config.OnIcon, Component, Icon, HasIcon)
+        end
+    end
+
+    if not Component.SetIcon then
+        function Component:SetIcon(IconName, Fallback)
+            if IconName == nil or IconName == false or IconName == '' then
+                return self:RemoveIcon()
+            end
+            if type(IconName) ~= 'string' then
+                return self
+            end
+            local StoredFallback = Fallback or self.IconFallback or Config.IconFallback or '•'
+            local Icon = self.IconObject
+            if not Icon or not Icon.Parent then
+                local Parent = GetIconParent()
+                if not Parent then
+                    return self
+                end
+                local Size = tonumber(self.IconSize or Config.IconSize) or (Config.Label and 12 or 14)
+                Icon = Library:CreateIcon(IconName, {
+                    Name = 'Icon';
+                    BackgroundTransparency = 1;
+                    AnchorPoint = Vector2.new(1, 0.5);
+                    Position = UDim2.new(1, -1, 0.5, 0);
+                    Size = UDim2.fromOffset(Size, Size);
+                    TextSize = Size;
+                    ZIndex = tonumber(Config.IconZIndex) or ((Label and Label.ZIndex or 7) + 2);
+                    Parent = Parent;
+                }, StoredFallback)
+                Library:AddToRegistry(Icon, { TextColor3 = 'FontColor' })
+                if typeof(self.IconColor) == 'Color3' then
+                    Library:SetRegistryColor(Icon, 'TextColor3', self.IconColor)
+                end
+                self.IconObject = Icon
+                self.Icon = IconName
+                self.IconFallback = StoredFallback
+                ApplyDefaultIconLayout(Icon)
+                ApplyIconState(Icon, true)
+                Icon.Visible = self.Visible ~= false
+            else
+                self.Icon = IconName
+                self.IconFallback = StoredFallback
+                task.spawn(function()
+                    if self.IconObject and self.IconObject.Parent then
+                        Library:SetIcon(self.IconObject, IconName, StoredFallback)
+                    end
+                end)
+            end
+            Resize()
+            return self
+        end
+    end
+    if not Component.GetIcon then
+        function Component:GetIcon()
+            return self.Icon
+        end
+    end
+    if not Component.RemoveIcon then
+        function Component:RemoveIcon()
+            if self.IconObject then
+                Library:RemoveIcon(self.IconObject)
+                self.IconObject = nil
+            end
+            self.Icon = nil
+            ApplyIconState(nil, false)
+            Resize()
+            return self
+        end
+    end
+    if not Component.SetIconColor then
+        function Component:SetIconColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.IconColor = Color
+            if self.IconObject then
+                Library:SetRegistryColor(self.IconObject, 'TextColor3', Color)
+            end
+            return self
+        end
+    end
+
     function Component:SetProperty(Property, Value)
         local Method = self['Set' .. tostring(Property)]
         if type(Method) == 'function' and Method ~= self.SetProperty then
@@ -2198,6 +2544,9 @@ function Library:AddComponentAPI(Component, Config)
             if Root then
                 table.insert(Frames, Root)
             end
+            if self.IconObject then
+                table.insert(Frames, self.IconObject)
+            end
             for _, Frame in next, Extra do
                 if Frame then
                     table.insert(Frames, Frame)
@@ -2234,7 +2583,6 @@ function Library:AddComponentAPI(Component, Config)
         ApplyEnabled()
     end
 
-    local Info = Config.Info
     if type(Info) == 'table' then
         if Info.Visible == false then Component:SetVisible(false) end
         if Info.Disabled == true then Component:SetEnabled(false) end
@@ -2250,6 +2598,10 @@ function Library:AddComponentAPI(Component, Config)
         end
         if type(Info.OnHover) == 'function' then Component:OnHover(Info.OnHover) end
         if type(Info.OnLeave) == 'function' then Component:OnLeave(Info.OnLeave) end
+    end
+
+    if DesiredIcon ~= nil and DesiredIcon ~= false and DesiredIcon ~= '' then
+        Component:SetIcon(DesiredIcon, DesiredIconFallback)
     end
 
     return Component
@@ -3794,6 +4146,17 @@ do
             ColorTarget = DisplayFrame;
             Info = Info;
             Text = ColorPicker.Title;
+            IconParent = ToggleLabel;
+            IconSize = 12;
+            OnIcon = function(Self, Icon)
+                if Icon then
+                    Icon.AnchorPoint = Vector2.new(0, 0)
+                    Icon.Position = UDim2.new(0, 0, 0, 1)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.LayoutOrder = -1
+                    Icon.ZIndex = 9
+                end
+            end;
             OnVisibility = function(Self, Visible)
                 if not Visible then
                     Self:Hide()
@@ -4307,6 +4670,17 @@ do
             Label = DisplayLabel;
             ColorTarget = PickInner;
             Info = Info;
+            IconParent = ToggleLabel;
+            IconSize = 12;
+            OnIcon = function(Self, Icon)
+                if Icon then
+                    Icon.AnchorPoint = Vector2.new(0, 0)
+                    Icon.Position = UDim2.new(0, 0, 0, 1)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.LayoutOrder = -1
+                    Icon.ZIndex = 9
+                end
+            end;
             DestroyFrames = { ModeSelectOuter };
         })
 
@@ -4555,6 +4929,9 @@ do
                 Obj.Tooltip = Props.Tooltip
                 Obj.Popup = Props.Popup
                 Obj.Icon = Props.Icon
+                Obj.IconFallback = Props.IconFallback
+                Obj.IconColor = Props.IconColor
+                Obj.IconSize = Props.IconSize
             else
                 Obj.Text = select(1, ...)
                 Obj.Func = select(2, ...)
@@ -4583,21 +4960,13 @@ do
                 Parent = Outer;
             });
             local Label = Library:CreateLabel({
-                Position = UDim2.fromOffset(Button.Icon and 18 or 0, 0);
-                Size = UDim2.new(1, -((Button.Popup and 22 or 0) + (Button.Icon and 18 or 0)), 1, 0);
+                Position = UDim2.fromOffset(0, 0);
+                Size = UDim2.new(1, -(Button.Popup and 22 or 0), 1, 0);
                 TextSize = Library.FontSize;
                 Text = Button.Text;
                 ZIndex = 6;
                 Parent = Inner;
             });
-            if Button.Icon then
-                Library:CreateIcon(Button.Icon, {
-                    Position = UDim2.fromOffset(3, 3);
-                    Size = UDim2.fromOffset(14, 14);
-                    Parent = Inner;
-                    ZIndex = 7;
-                }, '•')
-            end
 
             Library:Create('UIGradient', {
                 Color = ColorSequence.new({
@@ -4711,6 +5080,20 @@ do
             ColorTarget = Button.Inner;
             Info = ButtonInfo;
             Text = Button.Text;
+            IconParent = Button.Inner;
+            IconSize = 14;
+            OnIcon = function(Self, Icon, HasIcon)
+                local PopupWidth = Self.Popup and 22 or 0
+                local Offset = HasIcon and ((tonumber(Self.IconSize) or 14) + 4) or 0
+                Button.Label.Position = UDim2.fromOffset(Offset, 0)
+                Button.Label.Size = UDim2.new(1, -(Offset + PopupWidth), 1, 0)
+                if Icon then
+                    Icon.AnchorPoint = Vector2.new(0, 0.5)
+                    Icon.Position = UDim2.new(0, 3, 0.5, 0)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 14, Self.IconSize or 14)
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Library:AddFocusable(Button.Outer, {
@@ -4730,8 +5113,11 @@ do
 
         function Button:AddPopup(Config)
             if not Button.PopupInstance then
+                Button.Popup = true
                 Button.PopupInstance, Button.PopupGear = Library:CreatePopupButton(Button.Inner, Config)
-                Button.Label.Size = UDim2.new(1, -((Button.Icon and 18 or 0) + 22), 1, 0)
+                local Offset = Button.IconObject and ((tonumber(Button.IconSize) or 14) + 4) or 0
+                Button.Label.Position = UDim2.fromOffset(Offset, 0)
+                Button.Label.Size = UDim2.new(1, -(Offset + 22), 1, 0)
             end
             return Button.PopupInstance
         end
@@ -4755,6 +5141,22 @@ do
                 Groupbox = Groupbox;
                 ColorTarget = SubButton.Inner;
                 Text = SubButton.Text;
+                Icon = SubButton.Icon;
+                IconFallback = SubButton.IconFallback;
+                IconColor = SubButton.IconColor;
+                IconParent = SubButton.Inner;
+                IconSize = 14;
+                OnIcon = function(Self, Icon, HasIcon)
+                    local Offset = HasIcon and ((tonumber(Self.IconSize) or 14) + 4) or 0
+                    SubButton.Label.Position = UDim2.fromOffset(Offset, 0)
+                    SubButton.Label.Size = UDim2.new(1, -Offset, 1, 0)
+                    if Icon then
+                        Icon.AnchorPoint = Vector2.new(0, 0.5)
+                        Icon.Position = UDim2.new(0, 3, 0.5, 0)
+                        Icon.Size = UDim2.fromOffset(Self.IconSize or 14, Self.IconSize or 14)
+                        Icon.ZIndex = 9
+                    end
+                end;
             })
 
             function SubButton:AddTooltip(tooltip)
@@ -5257,6 +5659,20 @@ do
             Groupbox = Groupbox;
             ColorTarget = ToggleInner;
             Info = Info;
+            IconParent = Row;
+            IconSize = 13;
+            OnIcon = function(Self, Icon, HasIcon)
+                local Size = tonumber(Self.IconSize) or 13
+                local Offset = HasIcon and (Size + 2) or 0
+                ToggleLabel.Position = UDim2.fromOffset(ControlWidth + 6 + Offset, 0)
+                ToggleLabel.Size = UDim2.new(1, -(ControlWidth + 6 + Offset), 1, 0)
+                if Icon then
+                    Icon.AnchorPoint = Vector2.new(0, 0.5)
+                    Icon.Position = UDim2.new(0, ControlWidth + 6, 0.5, 0)
+                    Icon.Size = UDim2.fromOffset(Size, Size)
+                    Icon.ZIndex = 9
+                end
+            end;
             SetColor = function(Self, Color)
                 Self.MainColor = Color
                 Self:Display()
@@ -5556,6 +5972,17 @@ do
             AccentTarget = Fill;
             Info = Info;
             Text = Info.Text;
+            IconParent = function()
+                return SliderTitle or SliderOuter
+            end;
+            OnIcon = function(Self, Icon)
+                if Icon and not SliderTitle then
+                    Icon.AnchorPoint = Vector2.new(1, 0.5)
+                    Icon.Position = UDim2.new(1, -3, 0.5, 0)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Slider:Display();
@@ -6693,6 +7120,24 @@ do
             ColorTarget = DropdownInner;
             Info = Info;
             Text = Info.Text;
+            IconParent = function()
+                return DropdownLabel or DropdownInner
+            end;
+            OnIcon = function(Self, Icon)
+                if not DropdownLabel then
+                    if Icon then
+                        ItemList.Position = UDim2.fromOffset(19, 0)
+                        ItemList.Size = UDim2.new(1, -21, 1, 0)
+                        Icon.AnchorPoint = Vector2.new(0, 0.5)
+                        Icon.Position = UDim2.new(0, 4, 0.5, 0)
+                        Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                        Icon.ZIndex = 9
+                    else
+                        ItemList.Position = UDim2.fromOffset(5, 0)
+                        ItemList.Size = UDim2.new(1, -5, 1, 0)
+                    end
+                end
+            end;
             OnVisibility = function(Self, Visible)
                 if not Visible then
                     Self:CloseDropdown()
@@ -7245,6 +7690,17 @@ do
             Groupbox = Groupbox;
             Info = Info;
             Text = Info.Text;
+            IconParent = function()
+                return SegmentedTitle or Row
+            end;
+            OnIcon = function(Self, Icon)
+                if Icon and not SegmentedTitle then
+                    Icon.AnchorPoint = Vector2.new(0, 0.5)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.LayoutOrder = -1
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Update()
@@ -7459,6 +7915,17 @@ do
             Groupbox = Groupbox;
             Info = Info;
             Text = Info.Text;
+            IconParent = function()
+                return RadioTitle or Rows
+            end;
+            OnIcon = function(Self, Icon)
+                if Icon and not RadioTitle then
+                    Icon.AnchorPoint = Vector2.new(0, 0.5)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.LayoutOrder = -1
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Update()
@@ -7709,6 +8176,17 @@ do
             AccentTarget = Fill;
             Info = Info;
             Text = Info.Text;
+            IconParent = function()
+                return RangeTitle or SliderOuter
+            end;
+            OnIcon = function(Self, Icon)
+                if Icon and not RangeTitle then
+                    Icon.AnchorPoint = Vector2.new(1, 0.5)
+                    Icon.Position = UDim2.new(1, -3, 0.5, 0)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Groupbox:AddBlank(Info.BlankSize or 6)
@@ -7852,6 +8330,17 @@ do
             AccentTarget = Fill;
             Info = Info;
             Text = Info.Text;
+            IconParent = function()
+                return ProgressTitle or Outer
+            end;
+            OnIcon = function(Self, Icon)
+                if Icon and not ProgressTitle then
+                    Icon.AnchorPoint = Vector2.new(1, 0.5)
+                    Icon.Position = UDim2.new(1, -3, 0.5, 0)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Progress:Display()
@@ -8020,6 +8509,13 @@ do
             table.insert(Source, { Label = Info.Label or '', Value = Info.Value or '', Key = Info.Key or Info.Label })
         end
 
+        local IconHeader = Library:Create('Frame', {
+            BackgroundTransparency = 1;
+            Size = UDim2.new(1, -4, 0, 16);
+            Visible = false;
+            ZIndex = 5;
+            Parent = Container;
+        })
         local Holder = Library:Create('Frame', {
             BackgroundTransparency = 1;
             Size = UDim2.new(1, -4, 0, 0);
@@ -8137,10 +8633,22 @@ do
         end
 
         KeyValue.Frame = Holder
+        KeyValue.IconHeader = IconHeader
         Library:AddComponentAPI(KeyValue, {
             Frame = Holder;
+            ExtraFrames = { IconHeader };
+            IconParent = IconHeader;
+            IconSize = 14;
             Groupbox = Groupbox;
             Info = Info;
+            OnIcon = function(Self, Icon)
+                IconHeader.Visible = Icon ~= nil
+            end;
+            OnVisibility = function(Self, Visible)
+                if not Self.IconObject then
+                    IconHeader.Visible = false
+                end
+            end;
         })
 
         KeyValue:SetRows(Source)
@@ -8406,6 +8914,17 @@ do
             ColorTarget = Inner;
             Info = Info;
             Text = Info.Text,
+            IconParent = function()
+                return TableTitle or Outer
+            end;
+            OnIcon = function(Self, Icon)
+                if Icon and not TableTitle then
+                    Icon.AnchorPoint = Vector2.new(1, 0)
+                    Icon.Position = UDim2.new(1, -4, 0, 3)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Table:SetRows(Info.Rows or {})
@@ -8476,7 +8995,9 @@ do
             BadgeOuter.Size = UDim2.fromOffset(Width, 14)
             BadgeLabel.Text = Badge.Badge
             Label.Text = Badge.Text
-            Label.Size = UDim2.new(1, -(Width + 10), 1, 0)
+            local IconOffset = Badge.IconObject and ((tonumber(Badge.IconSize) or 14) + 2) or 0
+            Label.Position = UDim2.fromOffset(4 + IconOffset, 0)
+            Label.Size = UDim2.new(1, -(Width + 10 + IconOffset), 1, 0)
         end
 
         function Badge:SetBadge(Text)
@@ -8506,6 +9027,17 @@ do
             AccentTarget = BadgeInner;
             Info = Info;
             Text = Info.Text,
+            IconParent = Row;
+            IconSize = 14,
+            OnIcon = function(Self, Icon)
+                if Icon then
+                    Icon.AnchorPoint = Vector2.new(0, 0.5)
+                    Icon.Position = UDim2.new(0, 2, 0.5, 0)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 14, Self.IconSize or 14)
+                    Icon.ZIndex = 9
+                end
+                Fit()
+            end;
         })
 
         Fit()
@@ -8642,6 +9174,17 @@ do
             ColorTarget = Holder;
             Info = Info;
             Text = Info.Text,
+            IconParent = function()
+                return ImageTitle or Holder
+            end;
+            OnIcon = function(Self, Icon)
+                if Icon and not ImageTitle then
+                    Icon.AnchorPoint = Vector2.new(1, 0)
+                    Icon.Position = UDim2.new(1, -4, 0, 4)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.ZIndex = 9
+                end
+            end;
         })
 
         Groupbox:AddBlank(Info.BlankSize or 5)
@@ -8913,15 +9456,23 @@ local function CreatePanelWindow(Config, Kind)
             }, Fallback or IconFallback or '•')
             Library:AddToRegistry(IconObject, { TextColor3 = 'FontColor' })
             IconObject.TextColor3 = Library.FontColor
+            if typeof(Panel.IconColor) == 'Color3' then
+                Library:SetRegistryColor(IconObject, 'TextColor3', Panel.IconColor)
+            end
             TitleLeft = 18
             TitleLabel.Position = UDim2.fromOffset(TitleLeft, 0)
             TitleLabel.Size = UDim2.new(1, -(TitleLeft + RightSpace), 1, 0)
             Panel.Icon = IconObject
+            Panel.IconObject = IconObject
         else
             Library:SetIcon(IconObject, Name, Fallback or IconFallback)
+            Panel.IconObject = IconObject
         end
     end
 
+    if typeof(Config.IconColor) == 'Color3' then
+        Panel.IconColor = Config.IconColor
+    end
     if Config.Icon then
         ApplyPanelIcon(Config.Icon, Config.IconFallback)
     end
@@ -9068,6 +9619,35 @@ local function CreatePanelWindow(Config, Kind)
 
     function Panel:SetIcon(Name, Fallback)
         ApplyPanelIcon(Name, Fallback)
+        return self
+    end
+
+    function Panel:GetIcon()
+        return self.IconName
+    end
+
+    function Panel:RemoveIcon()
+        if IconObject then
+            Library:RemoveIcon(IconObject)
+            IconObject = nil
+        end
+        Panel.Icon = nil
+        Panel.IconObject = nil
+        Panel.IconName = nil
+        TitleLeft = 5
+        TitleLabel.Position = UDim2.fromOffset(TitleLeft, 0)
+        TitleLabel.Size = UDim2.new(1, -(TitleLeft + RightSpace), 1, 0)
+        return self
+    end
+
+    function Panel:SetIconColor(Color)
+        if typeof(Color) ~= 'Color3' then
+            return self
+        end
+        self.IconColor = Color
+        if IconObject then
+            Library:SetRegistryColor(IconObject, 'TextColor3', Color)
+        end
         return self
     end
 
@@ -10995,6 +11575,39 @@ do
             return self.Outer
         end
 
+        function Widget:SetIconColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.IconColor = Color
+            if self.IconObject then
+                Library:SetRegistryColor(self.IconObject, 'TextColor3', Color)
+            end
+            return self
+        end
+
+        function Widget:GetIcon()
+            return self.Icon
+        end
+
+        function Widget:RemoveIcon()
+            if self.IconObject then
+                for Index, Item in next, self.RowItems do
+                    if Item.Object == self.IconObject then
+                        table.remove(self.RowItems, Index)
+                        break
+                    end
+                end
+                Library:RemoveIcon(self.IconObject)
+                self.IconObject = nil
+            end
+            self.Icon = nil
+            if self.Resize then
+                self:Resize()
+            end
+            return self
+        end
+
         function Widget:SetIcon(IconName, Fallback)
             if self.Destroyed or type(IconName) ~= 'string' then
                 return self
@@ -12791,6 +13404,15 @@ function Library:CreateModal(Config)
     Modal.TitleBar = TitleBar
     Modal.AccentBar = AccentBar
     Modal.AccentThickness = AccentThickness
+    Library:AttachHeaderIcon(Modal, TitleBar, TitleLabel, {
+        X = 5;
+        Size = 14;
+        Shift = true;
+        ZIndex = 9;
+        Icon = Config.Icon;
+        IconFallback = Config.IconFallback;
+        IconColor = Config.IconColor;
+    })
     local DragInput, DragStart, DragOrigin = nil, nil, nil
 
     function Modal:Resize()
@@ -14150,8 +14772,16 @@ function Library:CreateWindow(...)
     function Window:SetWindowTitle(Title)
         WindowLabel.Text = Title;
     end;
-    function Window:AddTab(Name)
+    function Window:AddTab(Name, Icon, IconFallback)
+        if type(Name) == 'table' then
+            local TabConfig = Name
+            Name = TabConfig.Name or TabConfig.Text or 'Tab'
+            Icon = TabConfig.Icon or Icon
+            IconFallback = TabConfig.IconFallback or IconFallback
+        end
+        Name = tostring(Name or 'Tab')
         local Tab = {
+            Name = Name;
             Groupboxes = {};
             Tabboxes = {};
             SubTabs = {};
@@ -14177,6 +14807,26 @@ function Library:CreateWindow(...)
             ZIndex = 1;
             Parent = TabButton;
         });
+        local function ResizeTabButton(HasIcon)
+            local Width = Library:GetTextBounds(Name, Library.Font, Library.FontSize + 2) + 12 + (HasIcon and 16 or 0)
+            TabButton.Size = UDim2.new(0, Width, 1, 0)
+            if TabListLayout and TabListLayout.ApplyLayout then
+                TabListLayout:ApplyLayout()
+            end
+        end
+        Tab.Button = TabButton
+        Tab.Label = TabButtonLabel
+        Library:AttachHeaderIcon(Tab, TabButton, TabButtonLabel, {
+            X = 4;
+            Size = 14;
+            Shift = true;
+            ZIndex = 3;
+            Icon = Icon;
+            IconFallback = IconFallback;
+            OnChange = function(Self, IconObject, HasIcon)
+                ResizeTabButton(HasIcon)
+            end;
+        })
         local TabIndicator = Library:Create('Frame', {
             BackgroundColor3 = Library.AccentColor;
             BorderSizePixel = 0;
@@ -14414,6 +15064,7 @@ function Library:CreateWindow(...)
         end
 
         local function BuildSubGroupbox(Sides, Store, Info)
+            Info = Info or {}
             local Groupbox = {}
             local BoxOuter = Library:Create('Frame', {
                 BackgroundColor3 = Library.BackgroundColor;
@@ -14444,7 +15095,7 @@ function Library:CreateWindow(...)
                 Parent = BoxInner;
             });
             Library:AddToRegistry(Highlight, { BackgroundColor3 = 'AccentColor' });
-            Library:CreateLabel({
+            local GroupboxLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 18);
                 Position = UDim2.new(0, 4, 0, 2);
                 TextSize = Library.FontSize;
@@ -14476,6 +15127,7 @@ function Library:CreateWindow(...)
             end
             Groupbox.Container = Container;
             setmetatable(Groupbox, BaseGroupbox);
+            Library:SetupGroupboxIcon(Groupbox, BoxOuter, BoxInner, GroupboxLabel, Info)
             Groupbox:AddBlank(3);
             Groupbox:Resize();
             Store[Info.Name] = Groupbox;
@@ -14483,6 +15135,10 @@ function Library:CreateWindow(...)
         end
 
         function Tab:AddGroupbox(Info)
+            if type(Info) == 'string' then
+                Info = { Name = Info }
+            end
+            Info = Info or {}
             if Tab.ActiveSubTab then
                 return Tab.ActiveSubTab:AddGroupbox(Info)
             end
@@ -14554,6 +15210,7 @@ function Library:CreateWindow(...)
 
             Groupbox.Container = Container;
             setmetatable(Groupbox, BaseGroupbox);
+            Library:SetupGroupboxIcon(Groupbox, BoxOuter, BoxInner, GroupboxLabel, Info)
             Groupbox:AddBlank(3);
             Groupbox:Resize();
 
@@ -14562,16 +15219,28 @@ function Library:CreateWindow(...)
             return Groupbox;
         end;
 
-        function Tab:AddLeftGroupbox(Name)
-            return Tab:AddGroupbox({ Side = 1; Name = Name; });
+        function Tab:AddLeftGroupbox(Name, Icon, IconFallback)
+            if type(Name) == 'table' then
+                Name.Side = 1
+                return Tab:AddGroupbox(Name)
+            end
+            return Tab:AddGroupbox({ Side = 1; Name = Name; Icon = Icon; IconFallback = IconFallback });
         end;
 
-        function Tab:AddRightGroupbox(Name)
-            return Tab:AddGroupbox({ Side = 2; Name = Name; });
+        function Tab:AddRightGroupbox(Name, Icon, IconFallback)
+            if type(Name) == 'table' then
+                Name.Side = 2
+                return Tab:AddGroupbox(Name)
+            end
+            return Tab:AddGroupbox({ Side = 2; Name = Name; Icon = Icon; IconFallback = IconFallback });
         end;
 
-                    function Tab:AddMiddleGroupbox(Name)
-            return Tab:AddGroupbox({ Side = 3; Name = Name; });
+        function Tab:AddMiddleGroupbox(Name, Icon, IconFallback)
+            if type(Name) == 'table' then
+                Name.Side = 3
+                return Tab:AddGroupbox(Name)
+            end
+            return Tab:AddGroupbox({ Side = 3; Name = Name; Icon = Icon; IconFallback = IconFallback });
         end
 
         function Tab:AddSection(Name, Config)
@@ -14585,7 +15254,14 @@ function Library:CreateWindow(...)
 
         local BuildTabbox
 
-        function Tab:AddSubTab(Name)
+        function Tab:AddSubTab(Name, Icon, IconFallback)
+            if type(Name) == 'table' then
+                local SubConfig = Name
+                Name = SubConfig.Name or SubConfig.Text or 'Tab'
+                Icon = SubConfig.Icon or Icon
+                IconFallback = SubConfig.IconFallback or IconFallback
+            end
+            Name = tostring(Name or 'Tab')
             local SubTab = {
                 Name = Name;
                 Type = 'SubTab';
@@ -14612,13 +15288,25 @@ function Library:CreateWindow(...)
                 Parent = Button;
             })
             Library:AddToRegistry(Indicator, { BackgroundColor3 = 'AccentColor' })
-            Library:CreateLabel({
+            local ButtonLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 1, 0);
                 Text = Name;
                 TextSize = Library.FontSize - 1;
                 TextXAlignment = Enum.TextXAlignment.Center;
                 ZIndex = 6;
                 Parent = Button;
+            })
+            SubTab.Label = ButtonLabel
+            Library:AttachHeaderIcon(SubTab, Button, ButtonLabel, {
+                X = 3;
+                Size = 12;
+                Shift = true;
+                ZIndex = 9;
+                Icon = Icon;
+                IconFallback = IconFallback;
+                OnChange = function(Self, IconObject, HasIcon)
+                    Button.Size = UDim2.fromOffset(NameWidth + 16 + (HasIcon and 15 or 0), 18)
+                end;
             })
 
             function SubTab:EnableMiddleColumn()
@@ -14630,16 +15318,32 @@ function Library:CreateWindow(...)
             end
 
             function SubTab:AddGroupbox(Info)
+                if type(Info) == 'string' then
+                    Info = { Name = Info }
+                end
+                Info = Info or {}
                 return BuildSubGroupbox(SubTab.Sides, SubTab.Groupboxes, Info)
             end
-            function SubTab:AddLeftGroupbox(GroupName)
-                return SubTab:AddGroupbox({ Side = 1; Name = GroupName })
+            function SubTab:AddLeftGroupbox(GroupName, Icon, IconFallback)
+                if type(GroupName) == 'table' then
+                    GroupName.Side = 1
+                    return SubTab:AddGroupbox(GroupName)
+                end
+                return SubTab:AddGroupbox({ Side = 1; Name = GroupName; Icon = Icon; IconFallback = IconFallback })
             end
-            function SubTab:AddRightGroupbox(GroupName)
-                return SubTab:AddGroupbox({ Side = 2; Name = GroupName })
+            function SubTab:AddRightGroupbox(GroupName, Icon, IconFallback)
+                if type(GroupName) == 'table' then
+                    GroupName.Side = 2
+                    return SubTab:AddGroupbox(GroupName)
+                end
+                return SubTab:AddGroupbox({ Side = 2; Name = GroupName; Icon = Icon; IconFallback = IconFallback })
             end
-            function SubTab:AddMiddleGroupbox(GroupName)
-                return SubTab:AddGroupbox({ Side = 3; Name = GroupName })
+            function SubTab:AddMiddleGroupbox(GroupName, Icon, IconFallback)
+                if type(GroupName) == 'table' then
+                    GroupName.Side = 3
+                    return SubTab:AddGroupbox(GroupName)
+                end
+                return SubTab:AddGroupbox({ Side = 3; Name = GroupName; Icon = Icon; IconFallback = IconFallback })
             end
             function SubTab:AddSection(Name, Config)
                 local SectionConfig = {}
@@ -14651,15 +15355,31 @@ function Library:CreateWindow(...)
             end
 
             function SubTab:AddTabbox(Info)
+                if type(Info) == 'string' then
+                    Info = { Name = Info }
+                end
+                Info = Info or {}
                 return BuildTabbox(SubTab.Sides, SubTab.Tabboxes, Info)
             end
             function SubTab:AddLeftTabbox(GroupName)
+                if type(GroupName) == 'table' then
+                    GroupName.Side = 1
+                    return SubTab:AddTabbox(GroupName)
+                end
                 return SubTab:AddTabbox({ Side = 1; Name = GroupName })
             end
             function SubTab:AddRightTabbox(GroupName)
+                if type(GroupName) == 'table' then
+                    GroupName.Side = 2
+                    return SubTab:AddTabbox(GroupName)
+                end
                 return SubTab:AddTabbox({ Side = 2; Name = GroupName })
             end
             function SubTab:AddMiddleTabbox(GroupName)
+                if type(GroupName) == 'table' then
+                    GroupName.Side = 3
+                    return SubTab:AddTabbox(GroupName)
+                end
                 return SubTab:AddTabbox({ Side = 3; Name = GroupName })
             end
 
@@ -14705,7 +15425,12 @@ function Library:CreateWindow(...)
         end
 
         BuildTabbox = function(ParentSides, Store, Info)
+            if type(Info) == 'string' then
+                Info = { Name = Info }
+            end
+            Info = Info or {}
             local Tabbox = {
+                Name = Info.Name;
                 Tabs = {};
                 Visible = true;
             };
@@ -14734,8 +15459,15 @@ function Library:CreateWindow(...)
                 BackgroundColor3 = 'BackgroundColor';
             });
             local TabBarList, TabboxButtons = Library:CreateTabBoxBar(BoxInner)
-            function Tabbox:AddTab(Name)
-                local Tab = {};
+            function Tabbox:AddTab(Name, Icon, IconFallback)
+                if type(Name) == 'table' then
+                    local TabConfig = Name
+                    Name = TabConfig.Name or TabConfig.Text or 'Tab'
+                    Icon = TabConfig.Icon or Icon
+                    IconFallback = TabConfig.IconFallback or IconFallback
+                end
+                Name = tostring(Name or 'Tab')
+                local Tab = { Name = Name };
                 local Button = Library:Create('Frame', {
                     BackgroundColor3 = Library.MainColor;
                     BorderColor3 = Color3.new(0, 0, 0);
@@ -14768,6 +15500,19 @@ function Library:CreateWindow(...)
                 });
                 table.insert(TabBarList.Buttons, Button)
                 table.insert(TabBarList.Labels, ButtonLabel)
+                Tab.Button = Button
+                Tab.Label = ButtonLabel
+                Library:AttachHeaderIcon(Tab, Button, ButtonLabel, {
+                    X = 3;
+                    Size = 12;
+                    Shift = true;
+                    ZIndex = 9;
+                    Icon = Icon;
+                    IconFallback = IconFallback;
+                    OnChange = function()
+                        TabBarList:LayoutButtons()
+                    end;
+                })
                 local Block = Library:Create('Frame', {
                     BackgroundColor3 = Library.BackgroundColor;
                     BorderSizePixel = 0;
@@ -14880,6 +15625,10 @@ function Library:CreateWindow(...)
         end;
 
         function Tab:AddTabbox(Info)
+            if type(Info) == 'string' then
+                Info = { Name = Info }
+            end
+            Info = Info or {}
             local ParentSides = (Tab.ActiveSubTab and Tab.ActiveSubTab.Sides) or BaseSides
             return BuildTabbox(ParentSides, Tab.Tabboxes, Info)
         end
@@ -15079,6 +15828,18 @@ function Library:CreateWindow(...)
         Window:SetWindowTitle(Title)
         return Window
     end
+
+    Library:AttachHeaderIcon(Window, Inner, nil, {
+        X = 6;
+        Size = 14;
+        Shift = false;
+        AnchorPoint = Vector2.new(0, 0);
+        Position = UDim2.new(0, 6, 0, 5);
+        ZIndex = 3;
+        Icon = Config.Icon;
+        IconFallback = Config.IconFallback;
+        IconColor = Config.IconColor;
+    })
 
     function Window:Collapse()
         if Window.Collapsed or Window.Destroyed then
