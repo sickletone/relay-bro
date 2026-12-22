@@ -106,6 +106,28 @@ local Library = {
     Theme = nil;
     ThemeGradients = {};
     ThemeGradientObjects = {};
+    Skins = {};
+    ActiveSkin = 'Default';
+    ActiveSkinConfig = nil;
+    SkinColors = {};
+    SkinDefaults = nil;
+    StyleHooks = {};
+    ComponentHandles = {};
+    WindowDefaults = {
+        TabLayout = 'Left';
+        TabSidebarWidth = 110;
+        TabPadding = 0;
+        TabButtonStyle = 'Default';
+    };
+    TabButtonStyle = 'Default';
+    TabHoverColor = nil;
+    TabActiveColor = nil;
+    SidebarActiveColor = nil;
+    WindowColor = nil;
+    TabBarColor = nil;
+    GroupboxColor = nil;
+    PanelColor = nil;
+    TabButtonColor = nil;
     PickerBlockers = {};
     Windows = {};
     Components = {};
@@ -306,6 +328,33 @@ function Library:SetCorner(Object, Radius)
     return Corner
 end
 
+function Library:RefreshTabButtons()
+    for _, Window in next, Library.Windows or {} do
+        for _, Tab in next, Window.Tabs or {} do
+            if Tab.ResizeButton then
+                Tab.ResizeButton()
+            end
+        end
+    end
+end
+
+function Library:SetCornerRadius(Radius)
+    if typeof(Radius) == 'UDim' then
+        Library.CornerRadius = Radius
+    elseif tonumber(Radius) then
+        Library.CornerRadius = UDim.new(0, tonumber(Radius))
+    else
+        return Library
+    end
+    Library:UpdateCorners()
+    Library:RefreshTabButtons()
+    return Library
+end
+
+function Library:GetCornerRadius()
+    return Library.CornerRadius
+end
+
 function Library:SetFont(Font)
     local NewFont = ResolveFont(Font)
     Library.Font = NewFont
@@ -347,7 +396,8 @@ function Library:UpdateCorners()
     for _, Root in next, Library:GetStyleRoots() do
         for _, Descendant in next, Root:GetDescendants() do
             local Corner = Descendant:FindFirstChildOfClass('UICorner')
-            if Corner and not Descendant:GetAttribute('OverlayCorner') then
+            local OverlayPanel = Descendant:GetAttribute('OverlayPanelCorner') and not Descendant:GetAttribute('LibraryShapeCorner')
+            if Corner and (not Descendant:GetAttribute('OverlayCorner') or OverlayPanel) then
                 if Descendant:GetAttribute('NoCorner') then
                     Corner.CornerRadius = UDim.new(0, 0)
                 else
@@ -407,7 +457,11 @@ function Library:UpdateOutlines()
                 else
                     local Stored = Descendant:GetAttribute('LibraryBorderSize')
                     if Stored then
-                        Descendant.BorderSizePixel = Stored
+                        if Descendant:GetAttribute('LibraryTabNoBorder') then
+                            Descendant.BorderSizePixel = 0
+                        else
+                            Descendant.BorderSizePixel = Stored
+                        end
                         Descendant:SetAttribute('LibraryBorderSize', nil)
                     end
                 end
@@ -445,6 +499,79 @@ function Library:EndConfigLoad()
     Library:UpdateDependencyBoxes()
 end
 
+local RoleColorAliases = {
+    WindowColor = 'MainColor';
+    TabBarColor = 'BackgroundColor';
+    GroupboxColor = 'BackgroundColor';
+    PanelColor = 'BackgroundColor';
+    TabButtonColor = 'BackgroundColor';
+}
+
+local RoleColorKeys = { 'WindowColor', 'TabBarColor', 'GroupboxColor', 'PanelColor', 'TabButtonColor', 'TabHoverColor', 'TabActiveColor', 'SidebarActiveColor' }
+
+local function GetRoleColor(Role)
+    local Alias = RoleColorAliases[Role]
+    if Alias and not (Library.SkinColors and Library.SkinColors[Role]) then
+        return Library[Alias]
+    end
+    return Library[Role] or (Alias and Library[Alias]) or Library.BackgroundColor
+end
+
+function Library:GetTabHoverColor()
+    return Library.TabHoverColor or Library.BackgroundColor:Lerp(Library.MainColor, 0.55)
+end
+
+function Library:GetSidebarActiveColor()
+    return Library.SidebarActiveColor or Library.TabActiveColor or Library.AccentColor:Lerp(Library.BackgroundColor, 0.62)
+end
+
+function Library:GetTabActiveColor(Sidebar)
+    if Sidebar then
+        return Library:GetSidebarActiveColor()
+    end
+    return Library.TabActiveColor or Library.MainColor
+end
+
+local function NormalizeTabLayout(Layout)
+    if type(Layout) ~= 'string' then
+        return nil
+    end
+    local Key = Layout:gsub('[%s_%-]', ''):lower()
+    if Key == 'left' or Key == 'topleft' or Key == 'top' then
+        return 'Left'
+    elseif Key == 'center' or Key == 'centre' or Key == 'middle' or Key == 'topcenter' or Key == 'topcentre' then
+        return 'Center'
+    elseif Key == 'right' or Key == 'topright' then
+        return 'Right'
+    elseif Key == 'belowleft' or Key == 'bottomleft' then
+        return 'BelowLeft'
+    elseif Key == 'belowright' or Key == 'bottomright' then
+        return 'BelowRight'
+    elseif Key == 'below' or Key == 'belowcenter' or Key == 'belowcentre' or Key == 'bottom' or Key == 'bottomcenter' or Key == 'bottomcentre' then
+        return 'Below'
+    elseif Key == 'leftsidebar' or Key == 'sidebarleft' or Key == 'leftside' or Key == 'sidebar' then
+        return 'LeftSidebar'
+    elseif Key == 'rightsidebar' or Key == 'sidebarright' or Key == 'rightside' then
+        return 'RightSidebar'
+    end
+    return nil
+end
+
+local function NormalizeTabButtonStyle(Style)
+    if type(Style) ~= 'string' then
+        return nil
+    end
+    local Key = Style:gsub('[%s_%-]', ''):lower()
+    if Key == 'default' or Key == 'classic' or Key == 'square' then
+        return 'Default'
+    elseif Key == 'pill' or Key == 'rounded' or Key == 'modern' or Key == 'chip' then
+        return 'Pill'
+    elseif Key == 'flat' or Key == 'underline' or Key == 'minimal' then
+        return 'Flat'
+    end
+    return nil
+end
+
 function Library:SetCustomization(Config)
     if type(Config) ~= 'table' then
         return
@@ -464,6 +591,23 @@ function Library:SetCustomization(Config)
             if typeof(Sequence) == 'ColorSequence' then
                 Library.ThemeGradients[Key] = Sequence
             elseif Sequence == false then
+                Library.ThemeGradients[Key] = nil
+            end
+        end
+    end
+
+    Library.SkinColors = Library.SkinColors or {}
+    for _, Key in next, RoleColorKeys do
+        if typeof(Config[Key]) == 'Color3' then
+            Library.SkinColors[Key] = Config[Key]
+            Library[Key] = Config[Key]
+            if Library.ThemeGradients then
+                Library.ThemeGradients[Key] = nil
+            end
+        elseif Config[Key] == false then
+            Library.SkinColors[Key] = nil
+            Library[Key] = nil
+            if Library.ThemeGradients then
                 Library.ThemeGradients[Key] = nil
             end
         end
@@ -554,6 +698,9 @@ function Library:SetCustomization(Config)
     Library:UpdateColorsUsingRegistry()
     Library:UpdateOutlines()
     Library:UpdateCorners()
+    if Config.CornerRadius ~= nil then
+        Library:RefreshTabButtons()
+    end
     Library:UpdateScrollBars()
     Library:UpdateBlur()
 end
@@ -637,6 +784,342 @@ function Library:SetTheme(Name)
     Library:SetCustomization(Theme)
     return true
 end
+
+function Library:AddStyleHook(Func)
+    if type(Func) == 'function' then
+        Library.StyleHooks = Library.StyleHooks or {}
+        table.insert(Library.StyleHooks, Func)
+    end
+    return Func
+end
+
+function Library:RemoveStyleHook(Func)
+    for Index = #(Library.StyleHooks or {}), 1, -1 do
+        if Library.StyleHooks[Index] == Func then
+            table.remove(Library.StyleHooks, Index)
+        end
+    end
+end
+
+function Library:RunStyleHooks(Object, Kind, Extra)
+    for _, Hook in next, Library.StyleHooks or {} do
+        Library:SafeCallback(Hook, Object, Kind, Extra)
+    end
+    local Skin = Library.ActiveSkinConfig
+    if type(Skin) == 'table' then
+        local Handler = nil
+        if Kind == 'Window' then
+            Handler = Skin.OnWindow
+        elseif Kind == 'Component' then
+            Handler = Skin.OnComponent
+        elseif Kind == 'Tab' then
+            Handler = Skin.OnTab
+        elseif Kind == 'Groupbox' then
+            Handler = Skin.OnGroupbox
+        end
+        if type(Handler) == 'function' then
+            Library:SafeCallback(Handler, Object, Skin)
+        end
+    end
+    return Object
+end
+
+function Library:RegisterSkin(Name, Skin)
+    if type(Name) ~= 'string' or type(Skin) ~= 'table' then
+        return nil
+    end
+    Library.Skins = Library.Skins or {}
+    Library.Skins[Name] = Skin
+    return Skin
+end
+
+function Library:GetSkin(Name)
+    if Name ~= nil then
+        return Library.Skins and Library.Skins[Name]
+    end
+    return Library.ActiveSkin
+end
+
+function Library:ApplySkin(SkinOrName)
+    local Skin = SkinOrName
+    local Name = 'Custom'
+    if type(SkinOrName) == 'string' then
+        Skin = Library.Skins and Library.Skins[SkinOrName]
+        if type(Skin) ~= 'table' then
+            return false
+        end
+        Name = SkinOrName
+    elseif type(SkinOrName) ~= 'table' then
+        return false
+    end
+
+    Library.ActiveSkin = Name
+    Library.ActiveSkinConfig = Skin
+    local DefinesPalette = false
+    for _, Key in next, { 'FontColor', 'MainColor', 'BackgroundColor', 'AccentColor', 'OutlineColor', 'RiskColor' } do
+        if Skin[Key] ~= nil then
+            DefinesPalette = true
+            break
+        end
+    end
+    if not DefinesPalette then
+        for _, Key in next, RoleColorKeys do
+            if Skin[Key] ~= nil then
+                DefinesPalette = true
+                break
+            end
+        end
+    end
+    if DefinesPalette or Skin.ResetColors == true then
+        Library.SkinColors = {}
+        for _, Key in next, RoleColorKeys do
+            Library[Key] = nil
+        end
+    end
+
+    local SkipKeys = {
+        OnApply = true; OnWindow = true; OnComponent = true; OnTab = true; OnGroupbox = true;
+        TabLayout = true; TabStyle = true; TabPosition = true; TabSidebarWidth = true;
+        TabPadding = true; TabButtonStyle = true; ApplyToWindows = true; WindowTransparency = true;
+        ResetColors = true; Name = true;
+    }
+    local Config = {}
+    for Key, Value in next, Skin do
+        if not SkipKeys[Key] then
+            Config[Key] = Value
+        end
+    end
+    Library:SetCustomization(Config)
+
+    Library.WindowDefaults = Library.WindowDefaults or {}
+    local Layout = NormalizeTabLayout(Skin.TabLayout or Skin.TabStyle or Skin.TabPosition)
+    if Layout then
+        Library.WindowDefaults.TabLayout = Layout
+    end
+    if tonumber(Skin.TabSidebarWidth) then
+        Library.WindowDefaults.TabSidebarWidth = math.clamp(tonumber(Skin.TabSidebarWidth), 64, 260)
+    end
+    if tonumber(Skin.TabPadding) then
+        Library.WindowDefaults.TabPadding = math.max(tonumber(Skin.TabPadding), 0)
+    end
+    local ButtonStyle = NormalizeTabButtonStyle(Skin.TabButtonStyle)
+    if ButtonStyle then
+        Library.TabButtonStyle = ButtonStyle
+        Library.WindowDefaults.TabButtonStyle = ButtonStyle
+    end
+
+    if Skin.ApplyToWindows ~= false then
+        for _, Window in next, Library.Windows or {} do
+            if Window.SetTabLayout and Layout then
+                Window:SetTabLayout(Layout)
+            end
+            if Window.SetTabSidebarWidth and tonumber(Skin.TabSidebarWidth) then
+                Window:SetTabSidebarWidth(Skin.TabSidebarWidth)
+            end
+            if Window.SetTabPadding and tonumber(Skin.TabPadding) then
+                Window:SetTabPadding(Skin.TabPadding)
+            end
+            if Window.SetTabButtonStyle and ButtonStyle then
+                Window:SetTabButtonStyle(ButtonStyle)
+            end
+            if Window.SetTransparency and tonumber(Skin.WindowTransparency) then
+                Window:SetTransparency(Skin.WindowTransparency)
+            end
+            Library:RunStyleHooks(Window, 'Window', { Skin = Skin; Name = Name; Apply = true })
+            for _, Tab in next, Window.Tabs or {} do
+                Library:RunStyleHooks(Tab, 'Tab', { Skin = Skin; Name = Name; Apply = true })
+                for _, Groupbox in next, Tab.Groupboxes or {} do
+                    Library:RunStyleHooks(Groupbox, 'Groupbox', { Skin = Skin; Name = Name; Apply = true })
+                end
+                for _, SubTab in next, Tab.SubTabs or {} do
+                    for _, Groupbox in next, SubTab.Groupboxes or {} do
+                        Library:RunStyleHooks(Groupbox, 'Groupbox', { Skin = Skin; Name = Name; Apply = true })
+                    end
+                end
+            end
+        end
+        for _, Component in next, Library.ComponentHandles or {} do
+            if Component and not Component.Destroyed then
+                Library:RunStyleHooks(Component, 'Component', { Skin = Skin; Name = Name; Apply = true })
+            end
+        end
+    end
+
+    Library:UpdateColorsUsingRegistry()
+    Library:UpdateOutlines()
+    Library:UpdateCorners()
+    Library:UpdateScrollBars()
+    Library:UpdateBlur()
+
+    if type(Skin.OnApply) == 'function' then
+        Library:SafeCallback(Skin.OnApply, Skin, Library, Name)
+    end
+    return true
+end
+
+function Library:SetSkin(Skin)
+    return Library:ApplySkin(Skin)
+end
+
+function Library:SetTabLayout(Style)
+    local NewLayout = NormalizeTabLayout(Style)
+    if not NewLayout then
+        return Library
+    end
+    Library.WindowDefaults = Library.WindowDefaults or {}
+    Library.WindowDefaults.TabLayout = NewLayout
+    for _, Window in next, Library.Windows or {} do
+        if Window.SetTabLayout then
+            Window:SetTabLayout(NewLayout)
+        end
+    end
+    return Library
+end
+
+function Library:SetTabSidebarWidth(Width)
+    local NewWidth = tonumber(Width)
+    if not NewWidth then
+        return Library
+    end
+    NewWidth = math.clamp(NewWidth, 64, 260)
+    Library.WindowDefaults = Library.WindowDefaults or {}
+    Library.WindowDefaults.TabSidebarWidth = NewWidth
+    for _, Window in next, Library.Windows or {} do
+        if Window.SetTabSidebarWidth then
+            Window:SetTabSidebarWidth(NewWidth)
+        end
+    end
+    return Library
+end
+
+function Library:SetTabPadding(Padding)
+    local NewPadding = tonumber(Padding)
+    if not NewPadding then
+        return Library
+    end
+    NewPadding = math.max(NewPadding, 0)
+    Library.WindowDefaults = Library.WindowDefaults or {}
+    Library.WindowDefaults.TabPadding = NewPadding
+    for _, Window in next, Library.Windows or {} do
+        if Window.SetTabPadding then
+            Window:SetTabPadding(NewPadding)
+        end
+    end
+    return Library
+end
+
+function Library:SetTabButtonStyle(Style)
+    local NewStyle = NormalizeTabButtonStyle(Style) or 'Default'
+    Library.TabButtonStyle = NewStyle
+    Library.WindowDefaults = Library.WindowDefaults or {}
+    Library.WindowDefaults.TabButtonStyle = NewStyle
+    for _, Window in next, Library.Windows or {} do
+        if Window.SetTabButtonStyle then
+            Window:SetTabButtonStyle(NewStyle)
+        end
+    end
+    return Library
+end
+
+Library.SkinDefaults = {
+    FontColor = Library.FontColor;
+    MainColor = Library.MainColor;
+    BackgroundColor = Library.BackgroundColor;
+    AccentColor = Library.AccentColor;
+    OutlineColor = Library.OutlineColor;
+    RiskColor = Library.RiskColor;
+    Font = Library.FontName;
+    FontSize = Library.FontSize;
+    CornerRadius = 3;
+    Outlines = true;
+    PanelAccent = false;
+    TextOutlines = false;
+    UseBlur = false;
+    BlurSize = 15;
+    ScrollBarThickness = 4;
+    DropdownScrollBarThickness = 14;
+    TabScrollBarThickness = 3;
+    SubTabScrollBarThickness = 2;
+    TabBoxScrollBarThickness = 3;
+    TabLayout = 'Left';
+    TabSidebarWidth = 110;
+    TabPadding = 0;
+    TabButtonStyle = 'Default';
+    WindowTransparency = 0;
+}
+
+Library:RegisterSkin('Default', Library.SkinDefaults)
+
+Library:RegisterSkin('Aurora', {
+    FontColor = Color3.fromRGB(240, 250, 244);
+    MainColor = Color3.fromRGB(22, 28, 25);
+    BackgroundColor = Color3.fromRGB(11, 15, 13);
+    AccentColor = Color3.fromRGB(74, 222, 128);
+    OutlineColor = Color3.fromRGB(40, 52, 45);
+    RiskColor = Color3.fromRGB(255, 96, 96);
+    WindowColor = Color3.fromRGB(15, 20, 17);
+    TabBarColor = Color3.fromRGB(11, 15, 13);
+    GroupboxColor = Color3.fromRGB(20, 27, 23);
+    PanelColor = Color3.fromRGB(13, 18, 15);
+    TabButtonColor = Color3.fromRGB(11, 15, 13);
+    TabHoverColor = Color3.fromRGB(30, 43, 36);
+    SidebarActiveColor = Color3.fromRGB(28, 64, 43);
+    FontSize = 14;
+    CornerRadius = 8;
+    Outlines = false;
+    PanelAccent = false;
+    TabLayout = 'LeftSidebar';
+    TabSidebarWidth = 140;
+    TabButtonStyle = 'Pill';
+    TabPadding = 6;
+})
+
+Library:RegisterSkin('Lured', {
+    FontColor = Color3.fromRGB(244, 240, 255);
+    MainColor = Color3.fromRGB(24, 20, 34);
+    BackgroundColor = Color3.fromRGB(12, 10, 18);
+    AccentColor = Color3.fromRGB(167, 139, 250);
+    OutlineColor = Color3.fromRGB(46, 38, 66);
+    RiskColor = Color3.fromRGB(255, 92, 122);
+    WindowColor = Color3.fromRGB(16, 13, 24);
+    TabBarColor = Color3.fromRGB(12, 10, 18);
+    GroupboxColor = Color3.fromRGB(22, 18, 32);
+    PanelColor = Color3.fromRGB(15, 12, 22);
+    TabButtonColor = Color3.fromRGB(12, 10, 18);
+    TabHoverColor = Color3.fromRGB(36, 29, 52);
+    SidebarActiveColor = Color3.fromRGB(48, 37, 78);
+    FontSize = 14;
+    CornerRadius = 10;
+    Outlines = false;
+    PanelAccent = false;
+    TabLayout = 'LeftSidebar';
+    TabSidebarWidth = 132;
+    TabButtonStyle = 'Pill';
+    TabPadding = 6;
+})
+
+Library:RegisterSkin('Serotonin', {
+    FontColor = Color3.fromRGB(238, 246, 244);
+    MainColor = Color3.fromRGB(20, 26, 26);
+    BackgroundColor = Color3.fromRGB(13, 17, 17);
+    AccentColor = Color3.fromRGB(45, 212, 191);
+    OutlineColor = Color3.fromRGB(42, 54, 53);
+    RiskColor = Color3.fromRGB(255, 92, 92);
+    WindowColor = Color3.fromRGB(16, 21, 21);
+    TabBarColor = Color3.fromRGB(13, 17, 17);
+    GroupboxColor = Color3.fromRGB(19, 25, 25);
+    PanelColor = Color3.fromRGB(13, 17, 17);
+    TabButtonColor = Color3.fromRGB(13, 17, 17);
+    TabHoverColor = Color3.fromRGB(28, 40, 39);
+    SidebarActiveColor = Color3.fromRGB(22, 60, 55);
+    FontSize = 13;
+    CornerRadius = 2;
+    Outlines = false;
+    PanelAccent = false;
+    TabLayout = 'Left';
+    TabButtonStyle = 'Flat';
+    TabPadding = 6;
+})
 
 function Library:CreateCustomGui(Config)
     Config = Config or {}
@@ -1628,6 +2111,7 @@ function Library:SetupGroupboxIcon(Groupbox, BoxOuter, BoxInner, GroupboxLabel, 
     Info = Info or {}
     Groupbox.Outer = Groupbox.Outer or BoxOuter
     Groupbox.Inner = Groupbox.Inner or BoxInner
+    Groupbox.Frame = Groupbox.Frame or BoxOuter
     Groupbox.Label = Groupbox.Label or GroupboxLabel
     Groupbox.Name = Groupbox.Name or Info.Name
     if not Groupbox.SetTitle then
@@ -1974,8 +2458,14 @@ function Library:UpdateColorsUsingRegistry()
     for Idx, Object in next, Library.Registry do
         for Property, ColorIdx in next, Object.Properties do
             local Target = Object.Instance
-            if type(ColorIdx) == 'string' then
-                local Sequence = Library.ThemeGradients[ColorIdx]
+            local SourceIdx = ColorIdx
+            if type(SourceIdx) == 'string' and RoleColorAliases[SourceIdx] then
+                if not Library.SkinColors[SourceIdx] then
+                    SourceIdx = RoleColorAliases[SourceIdx]
+                end
+            end
+            if type(SourceIdx) == 'string' then
+                local Sequence = Library.ThemeGradients[SourceIdx]
                 local CanGradient = Target and ((GradientableProperties[Property] and Target:IsA('GuiObject')) or (GradientableStrokeProperties[Property] and Target:IsA('UIStroke')))
                 if Sequence and CanGradient then
                     local Entry = Library.ThemeGradientObjects[Target]
@@ -2000,7 +2490,7 @@ function Library:UpdateColorsUsingRegistry()
                         Library.ThemeGradientObjects[Target] = { Gradient = Gradient; Property = Property; }
                         Target[Property] = Color3.new(1, 1, 1)
                     else
-                        Target[Property] = Library[ColorIdx]
+                        Target[Property] = Library[SourceIdx]
                     end
                 else
                     local Entry = Library.ThemeGradientObjects[Target]
@@ -2010,10 +2500,10 @@ function Library:UpdateColorsUsingRegistry()
                             pcall(function() Entry.Gradient:Destroy() end)
                         end
                     end
-                    Target[Property] = Library[ColorIdx]
+                    Target[Property] = Library[SourceIdx]
                 end
-            elseif type(ColorIdx) == 'function' then
-                Object.Instance[Property] = ColorIdx()
+            elseif type(SourceIdx) == 'function' then
+                Object.Instance[Property] = SourceIdx()
             end
         end;
     end;
@@ -2624,6 +3114,12 @@ function Library:AddComponentAPI(Component, Config)
     if DesiredIcon ~= nil and DesiredIcon ~= false and DesiredIcon ~= '' then
         Component:SetIcon(DesiredIcon, DesiredIconFallback)
     end
+
+    if not Component.Destroyed then
+        Library.ComponentHandles = Library.ComponentHandles or {}
+        table.insert(Library.ComponentHandles, Component)
+    end
+    Library:RunStyleHooks(Component, 'Component', { Info = Info })
 
     return Component
 end;
@@ -4721,6 +5217,18 @@ local BaseGroupbox = {};
 
 do
     local Funcs = {};
+    function Funcs:SetCornerRadius(Radius)
+        self.CornerRadius = Radius
+        for _, Frame in next, { self.Outer, self.Inner, self.Frame } do
+            if Frame then
+                Library:SetCorner(Frame, Radius)
+            end
+        end
+        return self
+    end
+    function Funcs:GetCornerRadius()
+        return self.CornerRadius
+    end
     function Funcs:AddBlank(Size)
         local Groupbox = self;
         local Container = Groupbox.Container;
@@ -11298,7 +11806,12 @@ do
 
         function Widget:SetCornerRadius(Radius)
             self.CornerRadius = ToOverlayCorner(Radius, self.CornerRadius)
-            self.Corner.CornerRadius = self.CornerRadius
+            if self.Inner then
+                Library:SetCorner(self.Inner, self.CornerRadius)
+            end
+            if self.Corner then
+                self.Corner.CornerRadius = self.CornerRadius
+            end
             return self
         end
 
@@ -12085,6 +12598,7 @@ do
             Parent = Outer;
         })
         Inner:SetAttribute('OverlayCorner', true)
+        Inner:SetAttribute('OverlayPanelCorner', true)
 
         local Corner = Inner:FindFirstChildOfClass('UICorner')
         if not Corner then
@@ -12158,6 +12672,9 @@ do
 
     local function FinishOverlay(Widget, Config)
         Widget:Resize()
+        if Widget.CornerRadius ~= nil and Widget.Inner then
+            Library:SetCorner(Widget.Inner, Widget.CornerRadius)
+        end
         ApplyWidgetColors(Widget)
         ApplyVisual(Widget)
 
@@ -14526,27 +15043,6 @@ function Library:SetWindowSize(Width, Height)
     }
 end
 
-local function NormalizeTabLayout(Layout)
-    if type(Layout) ~= 'string' then
-        return nil
-    end
-    local Key = Layout:gsub('[%s_%-]', ''):lower()
-    if Key == 'left' or Key == 'topleft' or Key == 'top' then
-        return 'Left'
-    elseif Key == 'center' or Key == 'centre' or Key == 'middle' or Key == 'topcenter' or Key == 'topcentre' then
-        return 'Center'
-    elseif Key == 'right' or Key == 'topright' then
-        return 'Right'
-    elseif Key == 'below' or Key == 'bottom' or Key == 'bottomleft' then
-        return 'Below'
-    elseif Key == 'leftsidebar' or Key == 'sidebarleft' or Key == 'leftside' or Key == 'sidebar' then
-        return 'LeftSidebar'
-    elseif Key == 'rightsidebar' or Key == 'sidebarright' or Key == 'rightside' then
-        return 'RightSidebar'
-    end
-    return nil
-end
-
 function Library:CreateWindow(...)
     if Library.Unloaded then
         return
@@ -14564,10 +15060,13 @@ function Library:CreateWindow(...)
 
     if type(Config.Title) ~= 'string' then Config.Title = 'No title' end
     if type(Config.ShowCustomCursor) == 'boolean' then Library.ShowCustomCursor = Config.ShowCustomCursor end
-    if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 0 end
     if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.2 end
-    local TabLayout = NormalizeTabLayout(Config.TabLayout or Config.TabStyle or Config.TabPosition) or 'Left'
-    local TabSidebarWidth = math.clamp(tonumber(Config.TabSidebarWidth) or 110, 64, 260)
+    local WindowDefaults = Library.WindowDefaults or {}
+    local TabLayout = NormalizeTabLayout(Config.TabLayout or Config.TabStyle or Config.TabPosition) or NormalizeTabLayout(WindowDefaults.TabLayout) or 'Left'
+    local TabSidebarWidth = math.clamp(tonumber(Config.TabSidebarWidth) or tonumber(WindowDefaults.TabSidebarWidth) or 110, 64, 260)
+    local TabPadding = tonumber(Config.TabPadding)
+    if not TabPadding then TabPadding = tonumber(WindowDefaults.TabPadding) or 0 end
+    local TabButtonStyle = NormalizeTabButtonStyle(Config.TabButtonStyle) or NormalizeTabButtonStyle(Library.TabButtonStyle) or NormalizeTabButtonStyle(WindowDefaults.TabButtonStyle) or 'Default'
 
     if typeof(Config.Size) ~= 'UDim2' and Library.WindowSize and Library.WindowSize.Width and Library.WindowSize.Height then
         Config.Size = UDim2.fromOffset(Library.WindowSize.Width, Library.WindowSize.Height)
@@ -14668,7 +15167,7 @@ function Library:CreateWindow(...)
 
     local Inner = Library:Create('Frame', {
         Name = "Inner",
-        BackgroundColor3 = Library.MainColor;
+        BackgroundColor3 = GetRoleColor('WindowColor');
         BorderColor3 = Library.OutlineColor;
         BorderMode = Enum.BorderMode.Inset;
         Position = UDim2.new(0, 1, 0, 1);
@@ -14677,7 +15176,7 @@ function Library:CreateWindow(...)
         Parent = Outer;
     });
     Library:AddToRegistry(Inner, {
-        BackgroundColor3 = 'MainColor';
+        BackgroundColor3 = 'WindowColor';
         BorderColor3 = 'OutlineColor';
     });
     Library:MarkOutlinePair(Outer, Inner)
@@ -14716,7 +15215,7 @@ function Library:CreateWindow(...)
 
 
     local TabBarOuter = Library:Create('Frame', {
-        BackgroundColor3 = Library.BackgroundColor;
+        BackgroundColor3 = GetRoleColor('TabBarColor');
         BorderColor3 = Library.OutlineColor;
         Position = UDim2.new(0, 8, 0, 25);
         Size = UDim2.new(1, -16, 0, 29);
@@ -14724,11 +15223,11 @@ function Library:CreateWindow(...)
         Parent = Inner;
     });
     Library:AddToRegistry(TabBarOuter, {
-        BackgroundColor3 = 'BackgroundColor';
+        BackgroundColor3 = 'TabBarColor';
         BorderColor3 = 'OutlineColor';
     });
     local TabBarInner = Library:Create('ScrollingFrame', {
-        BackgroundColor3 = Library.BackgroundColor;
+        BackgroundColor3 = GetRoleColor('TabBarColor');
         BorderColor3 = Color3.new(0, 0, 0);
         BorderMode = Enum.BorderMode.Inset;
         Size = UDim2.new(1, 0, 1, 0);
@@ -14745,7 +15244,7 @@ function Library:CreateWindow(...)
     });
     TabBarInner:SetAttribute('TabScroll', true)
     Library:AddToRegistry(TabBarInner, {
-        BackgroundColor3 = 'BackgroundColor';
+        BackgroundColor3 = 'TabBarColor';
         ScrollBarImageColor3 = 'AccentColor';
     });
     Library:MakeWheelScrollable(TabBarInner)
@@ -14757,24 +15256,25 @@ function Library:CreateWindow(...)
         Parent = TabBarInner;
     });
     local TabListLayout = Library:Create('UIListLayout', {
-        Padding = UDim.new(0, Config.TabPadding);
+        Padding = UDim.new(0, TabPadding);
         FillDirection = Enum.FillDirection.Horizontal;
         SortOrder = Enum.SortOrder.LayoutOrder;
         Parent = TabArea;
     });
     local ApplyTabOverflow
+    local RequestTabOverflow
     TabListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-        if ApplyTabOverflow then
-            ApplyTabOverflow()
+        if RequestTabOverflow then
+            RequestTabOverflow()
         end
     end)
     TabBarInner:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
-        if ApplyTabOverflow then
-            ApplyTabOverflow()
+        if RequestTabOverflow then
+            RequestTabOverflow()
         end
     end)
     local MainSectionOuter = Library:Create('Frame', {
-        BackgroundColor3 = Library.BackgroundColor;
+        BackgroundColor3 = GetRoleColor('PanelColor');
         BorderColor3 = Library.OutlineColor;
         Position = UDim2.new(0, 8, 0, 58);
         Size = UDim2.new(1, -16, 1, -66);
@@ -14782,11 +15282,11 @@ function Library:CreateWindow(...)
         Parent = Inner;
     });
     Library:AddToRegistry(MainSectionOuter, {
-        BackgroundColor3 = 'BackgroundColor';
+        BackgroundColor3 = 'PanelColor';
         BorderColor3 = 'OutlineColor';
     });
     local MainSectionInner = Library:Create('Frame', {
-        BackgroundColor3 = Library.BackgroundColor;
+        BackgroundColor3 = GetRoleColor('PanelColor');
         BorderColor3 = Color3.new(0, 0, 0);
         BorderMode = Enum.BorderMode.Inset;
         Position = UDim2.new(0, 0, 0, 0);
@@ -14795,10 +15295,10 @@ function Library:CreateWindow(...)
         Parent = MainSectionOuter;
     });
     Library:AddToRegistry(MainSectionInner, {
-        BackgroundColor3 = 'BackgroundColor';
+        BackgroundColor3 = 'PanelColor';
     });
     local TabContainer = Library:Create('Frame', {
-        BackgroundColor3 = Library.MainColor;
+        BackgroundColor3 = GetRoleColor('WindowColor');
         BorderColor3 = Library.OutlineColor;
         Position = UDim2.new(0, 8, 0, 8);
         Size = UDim2.new(1, -16, 1, -16);
@@ -14806,7 +15306,7 @@ function Library:CreateWindow(...)
         Parent = MainSectionInner;
     });
     Library:AddToRegistry(TabContainer, {
-        BackgroundColor3 = 'MainColor';
+        BackgroundColor3 = 'WindowColor';
         BorderColor3 = 'OutlineColor';
     });
     Outer.ClipsDescendants = true;
@@ -14820,25 +15320,103 @@ function Library:CreateWindow(...)
     Window.MainSectionInner = MainSectionInner
     Window.TabLayout = TabLayout
     Window.TabSidebarWidth = TabSidebarWidth
+    Window.TabButtonStyle = TabButtonStyle
+    Window.TabPadding = TabPadding
+
+    local UpdatingTabLayout = false
+    local OverflowQueued = false
 
     local function IsSidebarLayout()
         return TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar'
     end
 
+    local function IsBelowLayout()
+        return TabLayout == 'Below' or TabLayout == 'BelowLeft' or TabLayout == 'BelowRight'
+    end
+
+    local function SetFramePosition(Object, Value)
+        local Old = Object.Position
+        if Old.X.Scale ~= Value.X.Scale or Old.X.Offset ~= Value.X.Offset or Old.Y.Scale ~= Value.Y.Scale or Old.Y.Offset ~= Value.Y.Offset then
+            Object.Position = Value
+        end
+    end
+
+    local function SetFrameSize(Object, Value)
+        local Old = Object.Size
+        if Old.X.Scale ~= Value.X.Scale or Old.X.Offset ~= Value.X.Offset or Old.Y.Scale ~= Value.Y.Scale or Old.Y.Offset ~= Value.Y.Offset then
+            Object.Size = Value
+        end
+    end
+
+    local function SetCanvasSize(Object, Value)
+        local Old = Object.CanvasSize
+        if Old.X.Scale ~= Value.X.Scale or Old.X.Offset ~= Value.X.Offset or Old.Y.Scale ~= Value.Y.Scale or Old.Y.Offset ~= Value.Y.Offset then
+            Object.CanvasSize = Value
+        end
+    end
+
+    local function SetListPadding(Value)
+        local Current = TabListLayout.Padding
+        if not Current or Current.Scale ~= 0 or Current.Offset ~= Value then
+            TabListLayout.Padding = UDim.new(0, Value)
+        end
+    end
+
+    local function ApplySidebarGeometry()
+        if TabLayout == 'LeftSidebar' then
+            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, 29))
+            SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, -37))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8 + TabSidebarWidth + 4, 0, 29))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + 20), 1, -37))
+        elseif TabLayout == 'RightSidebar' then
+            SetFramePosition(TabBarOuter, UDim2.new(1, -(8 + TabSidebarWidth), 0, 29))
+            SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, -37))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, 29))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + 20), 1, -37))
+        end
+    end
+
     ApplyTabOverflow = function()
-        if IsSidebarLayout() then
-            TabListLayout.FillDirection = Enum.FillDirection.Vertical
-            TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-            TabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-            TabArea.Position = UDim2.fromOffset(3, 3)
-            TabArea.Size = UDim2.new(1, -6, 1, -6)
-            TabBarInner.CanvasSize = UDim2.fromOffset(0, TabListLayout.AbsoluteContentSize.Y + 8)
+        if UpdatingTabLayout or not TabListLayout or not TabArea or not TabBarInner then
+            return
+        end
+        local Sidebar = IsSidebarLayout()
+        if Sidebar then
+            if TabListLayout.FillDirection ~= Enum.FillDirection.Vertical then
+                TabListLayout.FillDirection = Enum.FillDirection.Vertical
+            end
+            if TabListLayout.HorizontalAlignment ~= Enum.HorizontalAlignment.Center then
+                TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+            end
+            if TabListLayout.VerticalAlignment ~= Enum.VerticalAlignment.Top then
+                TabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+            end
+            SetListPadding(math.max(TabPadding or 0, 4))
+            SetFramePosition(TabArea, UDim2.fromOffset(4, 4))
+            SetFrameSize(TabArea, UDim2.new(1, -8, 1, -8))
+            local ContentHeight = TabListLayout.AbsoluteContentSize.Y or 0
+            SetCanvasSize(TabBarInner, UDim2.fromOffset(0, ContentHeight + 8))
+            local ViewHeight = TabBarInner.AbsoluteSize.Y or 0
+            local MaxY = math.max(ContentHeight + 8 - ViewHeight, 0)
+            local CurrentY = math.clamp(TabBarInner.CanvasPosition.Y, 0, MaxY)
+            if TabBarInner.CanvasPosition.Y ~= CurrentY then
+                TabBarInner.CanvasPosition = Vector2.new(0, CurrentY)
+            end
             return
         end
 
-        TabListLayout.FillDirection = Enum.FillDirection.Horizontal
-        TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-        TabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+        if TabListLayout.FillDirection ~= Enum.FillDirection.Horizontal then
+            TabListLayout.FillDirection = Enum.FillDirection.Horizontal
+        end
+        if TabListLayout.HorizontalAlignment ~= Enum.HorizontalAlignment.Left then
+            TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+        end
+        local Style = NormalizeTabButtonStyle(TabButtonStyle) or 'Default'
+        local WantVerticalAlign = Style == 'Pill' and Enum.VerticalAlignment.Center or Enum.VerticalAlignment.Top
+        if TabListLayout.VerticalAlignment ~= WantVerticalAlign then
+            TabListLayout.VerticalAlignment = WantVerticalAlign
+        end
+        SetListPadding(math.max(TabPadding or 0, Style == 'Pill' and 6 or 0))
         local ContentWidth = TabListLayout.AbsoluteContentSize.X
         local ViewWidth = TabBarInner.AbsoluteSize.X
         if not ViewWidth or ViewWidth <= 0 then
@@ -14847,73 +15425,72 @@ function Library:CreateWindow(...)
         local Available = math.max(ViewWidth - 8, 0)
         local Offset = 0
         if ContentWidth < Available then
-            if TabLayout == 'Center' then
+            if TabLayout == 'Center' or TabLayout == 'Below' then
                 Offset = (Available - ContentWidth) / 2
-            elseif TabLayout == 'Right' then
+            elseif TabLayout == 'Right' or TabLayout == 'BelowRight' then
                 Offset = Available - ContentWidth
             end
         end
         local AreaWidth = math.max(Available, ContentWidth)
-        TabArea.Position = UDim2.new(0, 4 + Offset, 0, 4)
-        TabArea.Size = UDim2.new(0, AreaWidth, 1, -10)
-        TabBarInner.CanvasSize = UDim2.fromOffset(ContentWidth + 8, 0)
+        local YOffset = Style == 'Pill' and 3 or 4
+        local HeightOffset = Style == 'Pill' and -6 or -8
+        SetFramePosition(TabArea, UDim2.new(0, 4 + Offset, 0, YOffset))
+        SetFrameSize(TabArea, UDim2.new(0, AreaWidth, 1, HeightOffset))
+        SetCanvasSize(TabBarInner, UDim2.fromOffset(ContentWidth + 8, 0))
+    end
+
+    RequestTabOverflow = function()
+        if OverflowQueued then
+            return
+        end
+        OverflowQueued = true
+        task.defer(function()
+            OverflowQueued = false
+            if ApplyTabOverflow then
+                ApplyTabOverflow()
+            end
+        end)
     end
 
     local function ApplyTabLayout()
         local Sidebar = IsSidebarLayout()
-        if TabLayout == 'LeftSidebar' then
-            TabBarOuter.Position = UDim2.new(0, 8, 0, 29)
-            TabBarOuter.Size = UDim2.new(0, TabSidebarWidth, 1, -37)
-            MainSectionOuter.Position = UDim2.new(0, 8 + TabSidebarWidth + 4, 0, 29)
-            MainSectionOuter.Size = UDim2.new(1, -(TabSidebarWidth + 20), 1, -37)
-        elseif TabLayout == 'RightSidebar' then
-            TabBarOuter.Position = UDim2.new(1, -(8 + TabSidebarWidth), 0, 29)
-            TabBarOuter.Size = UDim2.new(0, TabSidebarWidth, 1, -37)
-            MainSectionOuter.Position = UDim2.new(0, 8, 0, 29)
-            MainSectionOuter.Size = UDim2.new(1, -(TabSidebarWidth + 20), 1, -37)
-        elseif TabLayout == 'Below' then
-            TabBarOuter.Position = UDim2.new(0, 8, 1, -37)
-            TabBarOuter.Size = UDim2.new(1, -16, 0, 29)
-            MainSectionOuter.Position = UDim2.new(0, 8, 0, 29)
-            MainSectionOuter.Size = UDim2.new(1, -16, 1, -70)
+        UpdatingTabLayout = true
+        if Sidebar then
+            ApplySidebarGeometry()
+        elseif IsBelowLayout() then
+            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 1, -37))
+            SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, 29))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -70))
         else
-            TabBarOuter.Position = UDim2.new(0, 8, 0, 25)
-            TabBarOuter.Size = UDim2.new(1, -16, 0, 29)
-            MainSectionOuter.Position = UDim2.new(0, 8, 0, 58)
-            MainSectionOuter.Size = UDim2.new(1, -16, 1, -66)
+            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, 25))
+            SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, 58))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -66))
         end
 
         if Sidebar then
-            TabBarInner.ScrollingDirection = Enum.ScrollingDirection.Y
-            TabBarInner.CanvasPosition = Vector2.new(0, TabBarInner.CanvasPosition.Y)
+            if TabBarInner.ScrollingDirection ~= Enum.ScrollingDirection.Y then
+                TabBarInner.ScrollingDirection = Enum.ScrollingDirection.Y
+            end
+            if TabBarInner.CanvasPosition.X ~= 0 then
+                TabBarInner.CanvasPosition = Vector2.new(0, TabBarInner.CanvasPosition.Y)
+            end
         else
-            TabBarInner.ScrollingDirection = Enum.ScrollingDirection.X
-            TabBarInner.CanvasPosition = Vector2.new(TabBarInner.CanvasPosition.X, 0)
+            if TabBarInner.ScrollingDirection ~= Enum.ScrollingDirection.X then
+                TabBarInner.ScrollingDirection = Enum.ScrollingDirection.X
+            end
+            if TabBarInner.CanvasPosition.Y ~= 0 then
+                TabBarInner.CanvasPosition = Vector2.new(TabBarInner.CanvasPosition.X, 0)
+            end
         end
-        TabListLayout.Padding = UDim.new(0, Config.TabPadding or 0)
 
         for _, Tab in next, Window.Tabs do
             if Tab.ResizeButton then
                 Tab.ResizeButton()
             end
-            local Indicator = Tab.Indicator
-            if Indicator then
-                if Sidebar then
-                    if TabLayout == 'RightSidebar' then
-                        Indicator.Position = UDim2.new(1, -2, 0, 0)
-                    else
-                        Indicator.Position = UDim2.new(0, 0, 0, 0)
-                    end
-                    Indicator.Size = UDim2.new(0, 2, 1, 0)
-                elseif TabLayout == 'Below' then
-                    Indicator.Position = UDim2.new(0, 0, 1, -2)
-                    Indicator.Size = UDim2.new(1, 0, 0, 2)
-                else
-                    Indicator.Position = UDim2.new(0, 0, 0, 0)
-                    Indicator.Size = UDim2.new(1, 0, 0, 2)
-                end
-            end
         end
+        UpdatingTabLayout = false
         ApplyTabOverflow()
     end
 
@@ -14941,14 +15518,50 @@ function Library:CreateWindow(...)
         if not NewWidth then
             return Window
         end
-        TabSidebarWidth = math.clamp(NewWidth, 64, 260)
-        Window.TabSidebarWidth = TabSidebarWidth
-        ApplyTabLayout()
+        local Clamped = math.clamp(NewWidth, 64, 260)
+        if Clamped == TabSidebarWidth then
+            return Window
+        end
+        TabSidebarWidth = Clamped
+        Window.TabSidebarWidth = Clamped
+        if IsSidebarLayout() then
+            ApplySidebarGeometry()
+        end
         return Window
     end
 
     function Window:GetTabSidebarWidth()
         return TabSidebarWidth
+    end
+
+    function Window:SetTabButtonStyle(Style)
+        local NewStyle = NormalizeTabButtonStyle(Style)
+        if not NewStyle then
+            return Window
+        end
+        TabButtonStyle = NewStyle
+        Window.TabButtonStyle = NewStyle
+        ApplyTabLayout()
+        return Window
+    end
+
+    function Window:GetTabButtonStyle()
+        return TabButtonStyle
+    end
+
+    function Window:SetTabPadding(Padding)
+        local NewPadding = tonumber(Padding)
+        if not NewPadding then
+            return Window
+        end
+        TabPadding = math.max(NewPadding, 0)
+        Window.TabPadding = TabPadding
+        ApplyTabLayout()
+        return Window
+    end
+
+    function Window:GetTabPadding()
+        return TabPadding
     end
 
     function Window:SetWindowTitle(Title)
@@ -14968,18 +15581,20 @@ function Library:CreateWindow(...)
             Tabboxes = {};
             SubTabs = {};
             SubTabList = {};
+            Active = false;
+            Hovered = false;
         };
 
         local TabButtonWidth = Library:GetTextBounds(Name, Library.Font, Library.FontSize + 2);
         local TabButton = Library:Create('Frame', {
-            BackgroundColor3 = Library.BackgroundColor;
+            BackgroundColor3 = GetRoleColor('TabButtonColor');
             BorderColor3 = Library.OutlineColor;
             Size = UDim2.new(0, TabButtonWidth + 8 + 4, 1, 0);
             ZIndex = 1;
             Parent = TabArea;
         });
         Library:AddToRegistry(TabButton, {
-            BackgroundColor3 = 'BackgroundColor';
+            BackgroundColor3 = 'TabButtonColor';
             BorderColor3 = 'OutlineColor';
         });
         local TabButtonLabel = Library:CreateLabel({
@@ -14989,18 +15604,151 @@ function Library:CreateWindow(...)
             ZIndex = 1;
             Parent = TabButton;
         });
-        local function ResizeTabButton(HasIcon)
-            local Width = Library:GetTextBounds(Name, Library.Font, Library.FontSize + 2) + 12 + (HasIcon and 16 or 0)
-            if TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar' then
-                TabButton.Size = UDim2.new(1, 0, 0, 28)
-            else
-                TabButton.Size = UDim2.new(0, Width, 1, 0)
+        local function ResolveTabColor(Value)
+            if type(Value) == 'function' then
+                return Value()
+            elseif type(Value) == 'string' then
+                if RoleColorAliases[Value] and not (Library.SkinColors and Library.SkinColors[Value]) then
+                    Value = RoleColorAliases[Value]
+                end
+                return Library[Value]
             end
-            Tab.ButtonWidth = Width
+            return Value
+        end
+
+        local function ApplyTabVisual()
+            local Sidebar = TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar'
+            local Style = NormalizeTabButtonStyle(TabButtonStyle) or 'Default'
+            local Active = Tab.Active == true
+            local Hovering = Tab.Hovered == true
+            local Value, Transparency
+            if Style == 'Flat' and not Sidebar then
+                Value = 'TabButtonColor'
+                Transparency = 1
+            elseif Sidebar then
+                if Active then
+                    Value = function() return Library:GetSidebarActiveColor() end
+                elseif Hovering then
+                    Value = function() return Library:GetTabHoverColor() end
+                else
+                    Value = 'TabButtonColor'
+                end
+                Transparency = 0
+            elseif Style == 'Pill' then
+                if Active then
+                    Value = function() return Library:GetSidebarActiveColor() end
+                elseif Hovering then
+                    Value = function() return Library:GetTabHoverColor() end
+                else
+                    Value = 'MainColor'
+                end
+                Transparency = 0
+            else
+                if Active then
+                    Value = 'MainColor'
+                elseif Hovering then
+                    Value = function() return Library:GetTabHoverColor() end
+                else
+                    Value = 'TabButtonColor'
+                end
+                Transparency = 0
+            end
+            local Data = Library.RegistryMap[TabButton]
+            if Data then
+                Data.Properties.BackgroundColor3 = Value
+            end
+            TabButton.BackgroundColor3 = ResolveTabColor(Value) or Library.BackgroundColor
+            TabButton.BackgroundTransparency = Transparency
+            local Indicator = Tab.Indicator
+            if Indicator then
+                local ShowIndicator = Active and not (Style == 'Pill' and not Sidebar)
+                Indicator.Visible = ShowIndicator
+                if Sidebar then
+                    if TabLayout == 'RightSidebar' then
+                        Indicator.Position = UDim2.new(1, -6, 0.5, -7)
+                    else
+                        Indicator.Position = UDim2.new(0, 3, 0.5, -7)
+                    end
+                    Indicator.Size = UDim2.fromOffset(3, 14)
+                elseif IsBelowLayout() then
+                    Indicator.Position = UDim2.new(0, 0, 1, -2)
+                    Indicator.Size = UDim2.new(1, 0, 0, 2)
+                else
+                    Indicator.Position = UDim2.new(0, 0, 0, 0)
+                    Indicator.Size = UDim2.new(1, 0, 0, 2)
+                end
+                Library:SetCorner(Indicator, UDim.new(1, 0))
+            end
+            if Tab.IconObject then
+                Tab.IconObject.Position = UDim2.new(0, Sidebar and 10 or 4, 0.5, 0)
+            end
+        end
+
+        local function ResizeTabButton(HasIcon)
+            local Sidebar = TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar'
+            local Style = NormalizeTabButtonStyle(TabButtonStyle) or 'Default'
+            if Sidebar then
+                TabButton.Size = UDim2.new(1, 0, 0, 32)
+                TabButton:SetAttribute('LibraryTabNoBorder', true)
+                TabButton.BorderSizePixel = 0
+                TabButton:SetAttribute('NoCorner', nil)
+                local OffsetRadius = 4
+                local BaseRadius = Library.CornerRadius
+                if typeof(BaseRadius) == 'UDim' then
+                    if BaseRadius.Scale and BaseRadius.Scale > 0 then
+                        OffsetRadius = 10
+                    else
+                        OffsetRadius = math.clamp(BaseRadius.Offset + 4, 4, 16)
+                    end
+                end
+                Library:SetCorner(TabButton, UDim.new(0, OffsetRadius))
+                TabButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
+                local LabelX = HasIcon and 28 or 12
+                TabButtonLabel.Position = UDim2.new(0, LabelX, 0, 0)
+                TabButtonLabel.Size = UDim2.new(1, -LabelX - 4, 1, -1)
+                Tab.ButtonWidth = 0
+            else
+                local Extra = Style == 'Pill' and 22 or 12
+                local Width = Library:GetTextBounds(Name, Library.Font, Library.FontSize + 2) + Extra + (HasIcon and 16 or 0)
+                local HeightOffset = Style == 'Pill' and -4 or 0
+                TabButton.Size = UDim2.new(0, Width, 1, HeightOffset)
+                Tab.ButtonWidth = Width
+                if Style == 'Flat' then
+                    TabButton:SetAttribute('LibraryTabNoBorder', true)
+                    TabButton.BorderSizePixel = 0
+                    TabButton:SetAttribute('NoCorner', true)
+                    Library:SetCorner(TabButton, 0)
+                elseif Style == 'Pill' then
+                    TabButton:SetAttribute('LibraryTabNoBorder', true)
+                    TabButton.BorderSizePixel = 0
+                    TabButton:SetAttribute('NoCorner', nil)
+                    Library:SetCorner(TabButton, UDim.new(1, 0))
+                else
+                    TabButton:SetAttribute('LibraryTabNoBorder', nil)
+                    if Library.Outlines == false then
+                        TabButton:SetAttribute('LibraryBorderSize', 1)
+                        TabButton.BorderSizePixel = 0
+                    else
+                        TabButton:SetAttribute('LibraryBorderSize', nil)
+                        TabButton.BorderSizePixel = 1
+                    end
+                    TabButton:SetAttribute('NoCorner', nil)
+                    Library:SetCorner(TabButton, Library.CornerRadius)
+                end
+                TabButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
+                if HasIcon then
+                    TabButtonLabel.Position = UDim2.new(0, 16, 0, 0)
+                    TabButtonLabel.Size = UDim2.new(1, -16, 1, -1)
+                else
+                    TabButtonLabel.Position = UDim2.new(0, 0, 0, 0)
+                    TabButtonLabel.Size = UDim2.new(1, 0, 1, -1)
+                end
+            end
+            ApplyTabVisual()
             if TabListLayout and TabListLayout.ApplyLayout then
                 TabListLayout:ApplyLayout()
             end
-            if ApplyTabOverflow then
+            if not UpdatingTabLayout and ApplyTabOverflow then
                 ApplyTabOverflow()
             end
         end
@@ -15031,6 +15779,24 @@ function Library:CreateWindow(...)
         Tab.ResizeButton = function()
             ResizeTabButton(Tab.IconObject ~= nil)
         end
+        function Tab:ApplyVisualStyle()
+            ApplyTabVisual()
+            return Tab
+        end
+        pcall(function()
+            TabButton.MouseEnter:Connect(function()
+                if not Tab.Active and not Tab.Hovered then
+                    Tab.Hovered = true
+                    ApplyTabVisual()
+                end
+            end)
+            TabButton.MouseLeave:Connect(function()
+                if Tab.Hovered then
+                    Tab.Hovered = false
+                    ApplyTabVisual()
+                end
+            end)
+        end)
 
         local Blocker = Library:Create('Frame', {
             BackgroundTransparency = 1;
@@ -15128,23 +15894,21 @@ function Library:CreateWindow(...)
         end
 
         function Tab:ShowTab()
-            for _, Tab in next, Window.Tabs do
-                Tab:HideTab();
+            for _, OtherTab in next, Window.Tabs do
+                OtherTab:HideTab();
             end;
 
             Blocker.BackgroundTransparency = 0;
-            TabButton.BackgroundColor3 = Library.MainColor;
-            Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'MainColor';
+            Tab.Active = true;
+            ApplyTabVisual();
             TabFrame.Visible = true;
-            TabIndicator.Visible = true;
             Library:ScrollIntoView(TabBarInner, TabButton)
         end;
         function Tab:HideTab()
             Blocker.BackgroundTransparency = 1;
-            TabButton.BackgroundColor3 = Library.BackgroundColor;
-            Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'BackgroundColor';
+            Tab.Active = false;
+            ApplyTabVisual();
             TabFrame.Visible = false;
-            TabIndicator.Visible = false;
         end;
         function Tab:SetLayoutOrder(Position)
             TabButton.LayoutOrder = Position;
@@ -15267,7 +16031,7 @@ function Library:CreateWindow(...)
             Info = Info or {}
             local Groupbox = {}
             local BoxOuter = Library:Create('Frame', {
-                BackgroundColor3 = Library.BackgroundColor;
+                BackgroundColor3 = GetRoleColor('GroupboxColor');
                 BorderColor3 = Library.OutlineColor;
                 BorderMode = Enum.BorderMode.Inset;
                 Size = UDim2.new(1, 0, 0, 507 + 2);
@@ -15275,18 +16039,18 @@ function Library:CreateWindow(...)
                 Parent = Sides[Info.Side] or Sides[2];
             });
             Library:AddToRegistry(BoxOuter, {
-                BackgroundColor3 = 'BackgroundColor';
+                BackgroundColor3 = 'GroupboxColor';
                 BorderColor3 = 'OutlineColor';
             });
             local BoxInner = Library:Create('Frame', {
-                BackgroundColor3 = Library.BackgroundColor;
+                BackgroundColor3 = GetRoleColor('GroupboxColor');
                 BorderSizePixel = 0;
                 Size = UDim2.new(1, -2, 1, -2);
                 Position = UDim2.new(0, 1, 0, 1);
                 ZIndex = 4;
                 Parent = BoxOuter;
             });
-            Library:AddToRegistry(BoxInner, { BackgroundColor3 = 'BackgroundColor' });
+            Library:AddToRegistry(BoxInner, { BackgroundColor3 = 'GroupboxColor' });
             local Highlight = Library:Create('Frame', {
                 BackgroundColor3 = Library.AccentColor;
                 BorderSizePixel = 0;
@@ -15331,6 +16095,7 @@ function Library:CreateWindow(...)
             Groupbox:AddBlank(3);
             Groupbox:Resize();
             Store[Info.Name] = Groupbox;
+            Library:RunStyleHooks(Groupbox, 'Groupbox', { Info = Info })
             return Groupbox;
         end
 
@@ -15344,7 +16109,7 @@ function Library:CreateWindow(...)
             end
             local Groupbox = {};
             local BoxOuter = Library:Create('Frame', {
-                BackgroundColor3 = Library.BackgroundColor;
+                BackgroundColor3 = GetRoleColor('GroupboxColor');
                 BorderColor3 = Library.OutlineColor;
                 BorderMode = Enum.BorderMode.Inset;
                 Size = UDim2.new(1, 0, 0, 507 + 2);
@@ -15352,11 +16117,11 @@ function Library:CreateWindow(...)
                 Parent = (Info.Side == 3 and MiddleSide) or (Info.Side == 1 and LeftSide) or RightSide;
             });
             Library:AddToRegistry(BoxOuter, {
-                BackgroundColor3 = 'BackgroundColor';
+                BackgroundColor3 = 'GroupboxColor';
                 BorderColor3 = 'OutlineColor';
             });
             local BoxInner = Library:Create('Frame', {
-                BackgroundColor3 = Library.BackgroundColor;
+                BackgroundColor3 = GetRoleColor('GroupboxColor');
                 BorderColor3 = Color3.new(0, 0, 0);
                 Size = UDim2.new(1, -2, 1, -2);
                 Position = UDim2.new(0, 1, 0, 1);
@@ -15364,7 +16129,7 @@ function Library:CreateWindow(...)
                 Parent = BoxOuter;
             });
             Library:AddToRegistry(BoxInner, {
-                BackgroundColor3 = 'BackgroundColor';
+                BackgroundColor3 = 'GroupboxColor';
             });
             local Highlight = Library:Create('Frame', {
                 BackgroundColor3 = Library.AccentColor;
@@ -15415,6 +16180,7 @@ function Library:CreateWindow(...)
             Groupbox:Resize();
 
             Tab.Groupboxes[Info.Name] = Groupbox;
+            Library:RunStyleHooks(Groupbox, 'Groupbox', { Tab = Tab; Info = Info })
 
             return Groupbox;
         end;
@@ -15636,7 +16402,7 @@ function Library:CreateWindow(...)
             };
 
             local BoxOuter = Library:Create('Frame', {
-                BackgroundColor3 = Library.BackgroundColor;
+                BackgroundColor3 = GetRoleColor('GroupboxColor');
                 BorderColor3 = Library.OutlineColor;
                 BorderMode = Enum.BorderMode.Inset;
                 Size = UDim2.new(1, 0, 0, 0);
@@ -15644,11 +16410,11 @@ function Library:CreateWindow(...)
                 Parent = ParentSides[Info.Side] or ParentSides[2];
             });
             Library:AddToRegistry(BoxOuter, {
-                BackgroundColor3 = 'BackgroundColor';
+                BackgroundColor3 = 'GroupboxColor';
                 BorderColor3 = 'OutlineColor';
             });
             local BoxInner = Library:Create('Frame', {
-                BackgroundColor3 = Library.BackgroundColor;
+                BackgroundColor3 = GetRoleColor('GroupboxColor');
                 BorderColor3 = Color3.new(0, 0, 0);
                 Size = UDim2.new(1, -2, 1, -2);
                 Position = UDim2.new(0, 1, 0, 1);
@@ -15656,7 +16422,7 @@ function Library:CreateWindow(...)
                 Parent = BoxOuter;
             });
             Library:AddToRegistry(BoxInner, {
-                BackgroundColor3 = 'BackgroundColor';
+                BackgroundColor3 = 'GroupboxColor';
             });
             local TabBarList, TabboxButtons = Library:CreateTabBoxBar(BoxInner)
             function Tabbox:AddTab(Name, Icon, IconFallback)
@@ -15819,7 +16585,21 @@ function Library:CreateWindow(...)
                 end
             end
 
+            Tabbox.Frame = BoxOuter
+            Tabbox.Inner = BoxInner
+            Tabbox.Buttons = TabboxButtons
+            Tabbox.Bar = TabBarList
+            function Tabbox:SetCornerRadius(Radius)
+                self.CornerRadius = Radius
+                Library:SetCorner(BoxOuter, Radius)
+                Library:SetCorner(BoxInner, Radius)
+                return self
+            end
+            function Tabbox:GetCornerRadius()
+                return self.CornerRadius
+            end
             Store[Info.Name or ''] = Tabbox;
+            Library:RunStyleHooks(Tabbox, 'Groupbox', { Info = Info; Tabbox = true })
 
             return Tabbox;
         end;
@@ -15858,8 +16638,17 @@ function Library:CreateWindow(...)
         if CountGuiChildren(TabContainer) == 1 then
             Tab:ShowTab();
         end;
+        Tab.Frame = TabFrame
+        Tab.Blocker = Blocker
+        Tab.LeftSide = LeftSide
+        Tab.RightSide = RightSide
+        Tab.MiddleSide = MiddleSide
+        Tab.SubTabBar = SubTabBar
+        Tab.SubTabButtons = SubTabButtons
+        Tab.Window = Window
         Window.Tabs[Name] = Tab;
         ApplyTabLayout();
+        Library:RunStyleHooks(Tab, 'Tab', { Window = Window; Name = Name })
         return Tab;
     end;
 
@@ -15982,6 +16771,12 @@ function Library:CreateWindow(...)
     if Config.AutoShow and not Library.SilentLoad then task.spawn(Library.Toggle) end
 
     Window.Title = Config.Title
+    Window.Frame = Outer
+    Window.Outer = Outer
+    Window.Inner = Inner
+    Window.TitleLabel = WindowLabel
+    Window.MapNameLabel = MapNameLabel
+    Window.ResizeGrip = ResizeGrip
     Window.Destroyed = false
     Window.Collapsed = false
     Window.Maximized = false
@@ -16286,6 +17081,7 @@ function Library:CreateWindow(...)
         return Window
     end
 
+    Library:RunStyleHooks(Window, 'Window', { Config = Config })
     table.insert(Library.Windows, Window)
     Window.Holder = Outer;
     return Window;

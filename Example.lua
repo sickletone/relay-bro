@@ -19,13 +19,23 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Library.PanelAccent = false -- Set to true to show the top accent stripe on panels, sections, modals and floating windows by default.
 -- Library:SetOutlinesEnabled(false) -- Same as setting Library.Outlines through the helper.
 -- Library:SetCustomization({ Outlines = false, PanelAccent = true, CornerRadius = 4, FontSize = 13, TextOutlines = false })
+-- Corner radius: Library:SetCornerRadius(6) or SetCustomization({ CornerRadius = 6 }) changes every window, panel, groupbox, component and overlay. Library:GetCornerRadius() reads it.
+-- Every window, panel, section, modal, groupbox, tabbox and overlay widget also has SetCornerRadius(Radius) and GetCornerRadius() for one item.
 -- Every window has SetTitle, SetSize, SetPosition, SetResizable, SetDraggable, SetLocked, SetPinned, SetTransparency and SetCornerRadius.
 -- Panels, sections, mini windows and floating windows have SetTitle, SetIcon, SetIconColor, RemoveIcon, SetAccent, SetCornerRadius, SetSize, SetPosition, SetCollapsed and SetTransparency.
 -- Modals have SetTitle, SetMessage, SetWidth, SetAccent, SetIcon, SetIconColor, RemoveIcon and SetCornerRadius.
--- Window tab layouts: TabLayout = "Left", "Center", "Right", "Below", "LeftSidebar" or "RightSidebar" (Default Left).
+-- Window tab layouts: TabLayout = "Left", "Center", "Right", "Below" (centered), "BelowLeft", "BelowRight", "LeftSidebar" or "RightSidebar" (Default Left).
 -- TabSidebarWidth sets the sidebar width in pixels (Default 110). TabStyle and TabPosition are aliases for TabLayout.
--- Window:SetTabLayout(Style), SetTabStyle(Style), GetTabLayout(), SetTabSidebarWidth(Width), GetTabSidebarWidth().
--- Window.TabBar, TabBarInner, TabArea, TabListLayout and TabContainer expose the tab bar frames for custom styling.
+-- Tab button styles: TabButtonStyle = "Default", "Pill" or "Flat". Library:SetTabButtonStyle(Style) changes all windows.
+-- Window:SetTabLayout(Style), SetTabStyle(Style), GetTabLayout(), SetTabSidebarWidth(Width), GetTabSidebarWidth(), SetTabButtonStyle(Style), GetTabButtonStyle(), SetTabPadding(Padding), GetTabPadding().
+-- Built-in skins: "Default", "Aurora", "Lured", "Serotonin". Use Library:ApplySkin(Name), Library:RegisterSkin(Name, Skin), Library:GetSkin() and Library:SetSkin(NameOrTable).
+-- Skins restyle the whole UI: FontColor, MainColor, BackgroundColor, AccentColor, OutlineColor, RiskColor, WindowColor, TabBarColor, GroupboxColor, PanelColor, TabButtonColor, TabHoverColor, TabActiveColor, SidebarActiveColor.
+-- Skin style keys: Font, FontSize, CornerRadius, Outlines, PanelAccent, Gradients, TabLayout, TabSidebarWidth, TabPadding, TabButtonStyle, WindowTransparency, ApplyToWindows.
+-- Skin callbacks: OnApply(Skin, Library, Name), OnWindow(Window, Skin), OnTab(Tab, Skin), OnGroupbox(Groupbox, Skin), OnComponent(Component, Skin).
+-- Custom hooks: Library:AddStyleHook(function(Object, Kind, Extra) end) and Library:RemoveStyleHook(Hook). Kind is "Window", "Tab", "Groupbox" or "Component".
+-- Example: Library:ApplySkin({ MainColor = Color3.fromRGB(20, 20, 20), BackgroundColor = Color3.fromRGB(12, 12, 12), AccentColor = Color3.fromRGB(120, 200, 255), CornerRadius = 8, Outlines = false, TabLayout = "LeftSidebar", TabButtonStyle = "Pill", WindowColor = Color3.fromRGB(16, 16, 16), GroupboxColor = Color3.fromRGB(24, 24, 24) })
+-- Window handles for custom styling: Frame (or Outer), Inner, TitleLabel, MapNameLabel, ResizeGrip, TabBar, TabBarInner, TabArea, TabListLayout, TabContainer, MainSection, MainSectionInner.
+-- Tab handles: Frame, Button, Label, Indicator, Blocker, LeftSide, RightSide, MiddleSide, SubTabBar, SubTabButtons. Groupbox handles: Frame, Outer, Inner, Label, Container.
 --
 -- Every component has universal methods for script developers:
 -- Visible: SetVisible(Bool), Show(), Hide(), ToggleVisible()
@@ -131,8 +141,9 @@ local Window = Library:CreateWindow({
 	NotifySide = "Left",
 	TabPadding = 8,
 	MenuFadeTime = 0.2,
-	-- TabLayout = "LeftSidebar", -- Left, Center, Right, Below, LeftSidebar, RightSidebar
+	-- TabLayout = "LeftSidebar", -- Left, Center, Right, Below, BelowLeft, BelowRight, LeftSidebar, RightSidebar
 	-- TabSidebarWidth = 110, -- Width in pixels for sidebar layouts
+	-- TabButtonStyle = "Pill", -- Default, Pill, Flat
 })
 
 -- CALLBACK NOTE:
@@ -1325,7 +1336,7 @@ local CompRight = ComponentsTab:AddRightGroupbox("More components")
 
 CompLeft:AddDropdown("TabLayout", {
 	Text = "Tab layout",
-	Values = { "Left", "Center", "Right", "Below", "LeftSidebar", "RightSidebar" },
+	Values = { "Left", "Center", "Right", "Below", "BelowLeft", "BelowRight", "LeftSidebar", "RightSidebar" },
 	Default = Window:GetTabLayout(),
 	Callback = function(Value)
 		Window:SetTabLayout(Value)
@@ -1340,6 +1351,37 @@ CompLeft:AddSlider("TabSidebarWidth", {
 	Suffix = "px",
 	Callback = function(Value)
 		Window:SetTabSidebarWidth(Value)
+	end,
+})
+CompLeft:AddDropdown("TabButtonStyle", {
+	Text = "Tab button style",
+	Values = { "Default", "Pill", "Flat" },
+	Default = Window:GetTabButtonStyle(),
+	Callback = function(Value)
+		Window:SetTabButtonStyle(Value)
+	end,
+})
+CompLeft:AddDropdown("Skin", {
+	Text = "Skin",
+	Values = { "Default", "Aurora", "Lured", "Serotonin" },
+	Default = Library:GetSkin() or "Default",
+	Callback = function(Value)
+		Library:ApplySkin(Value)
+		if Options.TabLayout then Options.TabLayout:SetValue(Window:GetTabLayout()) end
+		if Options.TabSidebarWidth then Options.TabSidebarWidth:SetValue(Window:GetTabSidebarWidth()) end
+		if Options.TabButtonStyle then Options.TabButtonStyle:SetValue(Window:GetTabButtonStyle()) end
+		if Options.CornerRadius then Options.CornerRadius:SetValue(Library:GetCornerRadius().Offset) end
+	end,
+})
+CompLeft:AddSlider("CornerRadius", {
+	Text = "Corner radius",
+	Default = Library:GetCornerRadius().Offset,
+	Min = 0,
+	Max = 24,
+	Rounding = 0,
+	Suffix = "px",
+	Callback = function(Value)
+		Library:SetCornerRadius(Value)
 	end,
 })
 
