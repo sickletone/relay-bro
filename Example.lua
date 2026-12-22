@@ -1148,6 +1148,17 @@ MenuGroup:AddDropdown("TabLayout", {
 		Window:SetTabLayout(Value)
 	end,
 })
+MenuGroup:AddSlider("TabSidebarWidth", {
+	Text = "Sidebar width",
+	Default = Window:GetTabSidebarWidth(),
+	Min = 64,
+	Max = 260,
+	Rounding = 0,
+	Suffix = "px",
+	Callback = function(Value)
+		Window:SetTabSidebarWidth(Value)
+	end,
+})
 
 local WatermarkToggle = MenuGroup:AddToggle("Watermark", {
 	Text = (Library.Watermark and Library.Watermark.Visible) and "Hide Watermark" or "Show Watermark",
