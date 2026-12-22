@@ -296,7 +296,7 @@ function Library:UpdateCorners()
         if Root then
             for _, Descendant in next, Root:GetDescendants() do
                 local Corner = Descendant:FindFirstChildOfClass('UICorner')
-                if Corner then
+                if Corner and not Descendant:GetAttribute('OverlayCorner') then
                     Corner.CornerRadius = Library.CornerRadius or UDim.new(0, 3)
                 end
             end
@@ -401,6 +401,12 @@ function Library:SetCustomization(Config)
     if type(Config.NotifyConfig) == 'table' then
         for Key, Value in next, Config.NotifyConfig do
             Library.NotifyConfig[Key] = Value
+        end
+    end
+
+    if type(Config.Overlay) == 'table' and type(Library.OverlayConfig) == 'table' then
+        for Key, Value in next, Config.Overlay do
+            Library.OverlayConfig[Key] = Value
         end
     end
 
@@ -1618,6 +1624,10 @@ function Library:Unload()
         Library.BlurEffect = nil
     end
 
+    for Widget in next, Library.Overlays or {} do
+        pcall(Widget.Destroy, Widget)
+    end
+
     if Library.MobileGui then
         Library.MobileGui:Destroy()
         Library.MobileGui = nil
@@ -1651,6 +1661,7 @@ function Library:Unload()
     Library.Warnings = {}
     Library.DependencyBoxes = {}
     Library.CustomGuis = {}
+    Library.Overlays = {}
     Library.Registry = {}
     Library.RegistryMap = {}
     Library.HudRegistry = {}
@@ -6739,6 +6750,1997 @@ function Library:CreatePopupButton(Anchor, Config)
     Library:AddFocusable(Gear, { Activate = TogglePopup })
 
     return Popup, Gear
+end
+
+Library.Overlays = {}
+Library.OverlayConfig = {
+    Enter = 'Fade';
+    Exit = 'Fade';
+    EnterTime = 0.18;
+    ExitTime = 0.14;
+    Margin = 4;
+    ZIndex = 450;
+}
+
+do
+    local OverlayAnchors = {
+        TopLeft = Vector2.new(0, 0);
+        Top = Vector2.new(0.5, 0);
+        TopRight = Vector2.new(1, 0);
+        Left = Vector2.new(0, 0.5);
+        Center = Vector2.new(0.5, 0.5);
+        Right = Vector2.new(1, 0.5);
+        BottomLeft = Vector2.new(0, 1);
+        Bottom = Vector2.new(0.5, 1);
+        BottomRight = Vector2.new(1, 1);
+    }
+
+    local ActiveOverlayDrag = nil
+
+    local function ToOverlayUDim2(Value)
+        if typeof(Value) == 'UDim2' then
+            return Value
+        end
+        if typeof(Value) == 'Vector2' then
+            return UDim2.fromOffset(Value.X, Value.Y)
+        end
+        if type(Value) == 'table' and tonumber(Value.X) and tonumber(Value.Y) then
+            return UDim2.fromOffset(tonumber(Value.X), tonumber(Value.Y))
+        end
+    end
+
+    local function ToOverlayVector2(Value)
+        if typeof(Value) == 'Vector2' then
+            return Value
+        end
+        if type(Value) == 'table' and tonumber(Value.X) and tonumber(Value.Y) then
+            return Vector2.new(tonumber(Value.X), tonumber(Value.Y))
+        end
+    end
+
+    local function ToOverlayCorner(Value, Default)
+        if typeof(Value) == 'UDim' then
+            return Value
+        end
+        if tonumber(Value) then
+            return UDim.new(0, tonumber(Value))
+        end
+        return Default or Library.CornerRadius or UDim.new(0, 3)
+    end
+
+    local function GetOverlayGuiInset(Gui)
+        local Origin, BottomInset = Vector2.zero, Vector2.zero
+
+        if Gui and Gui:IsA('ScreenGui') and not Gui.IgnoreGuiInset then
+            local Success, TopLeft, BottomRight = pcall(function()
+                return game:GetService('GuiService'):GetGuiInset()
+            end)
+
+            if Success and typeof(TopLeft) == 'Vector2' then
+                Origin = TopLeft
+                if typeof(BottomRight) == 'Vector2' then
+                    BottomInset = BottomRight
+                end
+            end
+        end
+
+        return Origin, BottomInset
+    end
+
+    local function GetOverlayBounds(Gui, Margin)
+        local Origin, BottomInset = GetOverlayGuiInset(Gui)
+        local Camera = workspace.CurrentCamera
+        local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+        local Pad = tonumber(Margin) or 4
+
+        return Vector2.new(Origin.X + Pad, Origin.Y + Pad),
+            Vector2.new(Viewport.X - BottomInset.X - Pad, Viewport.Y - BottomInset.Y - Pad)
+    end
+
+    local function AddOverlayPart(Widget, Object, Property, Group, Base)
+        local Part = { Object = Object; Prop = Property; Group = Group or 'Surface'; Base = Base or 0 }
+        table.insert(Widget.Parts, Part)
+        return Part
+    end
+
+    local function ApplyWidgetColors(Widget)
+        if Widget.Destroyed then
+            return
+        end
+        if Widget.Inner then
+            Widget.Inner.BackgroundColor3 = Widget.BackgroundColor or Library[Widget.DefaultBackground or 'MainColor']
+        end
+        if Widget.Stroke then
+            Widget.Stroke.Color = Widget.BorderColor or Library.OutlineColor
+        end
+        if Widget.Dot then
+            Widget.Dot.BackgroundColor3 = Widget.DotColor or Library.AccentColor
+        end
+        if Widget.AccentBar then
+            Widget.AccentBar.BackgroundColor3 = Widget.AccentColor or Library.AccentColor
+        end
+        if Widget.TextObject then
+            Widget.TextObject.TextColor3 = Widget.TextColor or Library.FontColor
+        end
+        if Widget.TitleObject then
+            Widget.TitleObject.TextColor3 = Widget.TitleColor or Library.FontColor
+        end
+        if Widget.ValueObject then
+            Widget.ValueObject.TextColor3 = Widget.ValueColor or Library.AccentColor
+        end
+        if Widget.IconObject then
+            Widget.IconObject.TextColor3 = Widget.IconColor or Widget.TextColor or Library.FontColor
+        end
+    end
+
+    local function ApplyVisual(Widget)
+        local AnimAlpha = Widget.AnimAlpha or 0
+        local AccentDim = (Widget.ToggleMode and not Widget.Active) and 0.6 or 0
+
+        for _, Part in next, Widget.Parts do
+            if Part.Object then
+                local Base = math.clamp(Part.Base or 0, 0, 1)
+                if Part == Widget.AccentPart then
+                    Base = math.clamp(Base + AccentDim, 0, 1)
+                end
+                Part.Object[Part.Prop] = math.clamp(Base + (1 - Base) * AnimAlpha, 0, 1)
+            end
+        end
+
+        if Widget.Scale then
+            Widget.Scale.Scale = Widget.AnimScale or 1
+        end
+    end
+
+    local function ApplyPosition(Widget)
+        local Outer = Widget.Outer
+        if not Outer or not Outer.Parent then
+            return
+        end
+
+        local AnimOffset = Widget.AnimOffset or Vector2.zero
+
+        if Widget.Follow and Widget.ParentObject and Widget.ParentObject.Parent then
+            local ParentPos, ParentSize = Widget.ParentObject.AbsolutePosition, Widget.ParentObject.AbsoluteSize
+            local Fraction = Widget.AnchorFraction
+            local AnchorPoint = Outer.AnchorPoint
+            local Size = Outer.AbsoluteSize
+            local TargetX = ParentPos.X + ParentSize.X * Fraction.X + Widget.Offset.X - Size.X * AnchorPoint.X + AnimOffset.X
+            local TargetY = ParentPos.Y + ParentSize.Y * Fraction.Y + Widget.Offset.Y - Size.Y * AnchorPoint.Y + AnimOffset.Y
+            local Current = Outer.AbsolutePosition
+            local DeltaX, DeltaY = TargetX - Current.X, TargetY - Current.Y
+
+            if math.abs(DeltaX) > 0.001 or math.abs(DeltaY) > 0.001 then
+                local Position = Outer.Position
+                Outer.Position = UDim2.new(Position.X.Scale, Position.X.Offset + DeltaX, Position.Y.Scale, Position.Y.Offset + DeltaY)
+            end
+        else
+            local Base = Widget.BasePosition or UDim2.fromOffset(0, 0)
+            Outer.Position = UDim2.new(Base.X.Scale, Base.X.Offset + AnimOffset.X, Base.Y.Scale, Base.Y.Offset + AnimOffset.Y)
+        end
+    end
+
+    local function ClampOverlay(Widget)
+        local Outer = Widget.Outer
+        if not Outer or not Outer.Parent or not Outer.Visible then
+            return
+        end
+
+        local Min, Max = GetOverlayBounds(Outer.Parent, Widget.Margin or 4)
+        local Position, Size = Outer.AbsolutePosition, Outer.AbsoluteSize
+        local DeltaX, DeltaY = 0, 0
+
+        if Position.X + Size.X > Max.X then
+            DeltaX = Max.X - (Position.X + Size.X)
+        end
+        if Position.X + DeltaX < Min.X then
+            DeltaX = Min.X - Position.X
+        end
+        if Position.Y + Size.Y > Max.Y then
+            DeltaY = Max.Y - (Position.Y + Size.Y)
+        end
+        if Position.Y + DeltaY < Min.Y then
+            DeltaY = Min.Y - Position.Y
+        end
+
+        if DeltaX ~= 0 or DeltaY ~= 0 then
+            local Current = Outer.Position
+            local NewPosition = UDim2.new(Current.X.Scale, Current.X.Offset + DeltaX, Current.Y.Scale, Current.Y.Offset + DeltaY)
+            Outer.Position = NewPosition
+
+            if not Widget.Follow then
+                local AnimOffset = Widget.AnimOffset or Vector2.zero
+                Widget.BasePosition = UDim2.new(NewPosition.X.Scale, NewPosition.X.Offset - AnimOffset.X, NewPosition.Y.Scale, NewPosition.Y.Offset - AnimOffset.Y)
+            end
+        end
+    end
+
+    local function PlaceOverlayByAnchor(Widget)
+        local Outer = Widget.Outer
+        if not Outer or not Outer.Parent or Widget.Follow then
+            return
+        end
+
+        local Origin, BottomInset = GetOverlayGuiInset(Outer.Parent)
+        local Camera = workspace.CurrentCamera
+        local Viewport = (Camera and Camera.ViewportSize) or Vector2.new(1280, 720)
+        local MinX, MinY = Origin.X, Origin.Y
+        local MaxX, MaxY = Viewport.X - BottomInset.X, Viewport.Y - BottomInset.Y
+        local Fraction = Widget.AnchorFraction
+        local Size = Outer.AbsoluteSize
+        local AnchorPoint = Outer.AnchorPoint
+        local PointX = MinX + (MaxX - MinX) * Fraction.X + Widget.Offset.X
+        local PointY = MinY + (MaxY - MinY) * Fraction.Y + Widget.Offset.Y
+        local TargetX = PointX - Size.X * AnchorPoint.X
+        local TargetY = PointY - Size.Y * AnchorPoint.Y
+        local Current = Outer.AbsolutePosition
+        local Position = Outer.Position
+        local DeltaX, DeltaY = TargetX - Current.X, TargetY - Current.Y
+
+        if math.abs(DeltaX) > 0.001 or math.abs(DeltaY) > 0.001 then
+            Outer.Position = UDim2.new(Position.X.Scale, Position.X.Offset + DeltaX, Position.Y.Scale, Position.Y.Offset + DeltaY)
+        end
+        Widget.BasePosition = Outer.Position
+    end
+
+    local function GetSlideOffset(Style)
+        if Style == 'SlideUp' then
+            return Vector2.new(0, 14)
+        elseif Style == 'SlideDown' then
+            return Vector2.new(0, -14)
+        elseif Style == 'SlideLeft' then
+            return Vector2.new(14, 0)
+        elseif Style == 'SlideRight' then
+            return Vector2.new(-14, 0)
+        end
+        return Vector2.zero
+    end
+
+    local function EaseOut(Alpha)
+        return 1 - (1 - Alpha) * (1 - Alpha)
+    end
+
+    local function EaseIn(Alpha)
+        return Alpha * Alpha
+    end
+
+    local function Animate(Widget, Show)
+        local Token = {}
+        Widget.AnimToken = Token
+        local Style = Show and (Widget.EnterStyle or 'Fade') or (Widget.ExitStyle or 'Fade')
+        local Time = Show and (Widget.EnterTime or 0.18) or (Widget.ExitTime or 0.14)
+        local Slide = GetSlideOffset(Style)
+        local FinalCallback = Show and Widget.OnShown or Widget.OnHidden
+
+        if Style == 'None' or not tonumber(Time) or Time <= 0 then
+            Widget.AnimAlpha = Show and 0 or 1
+            Widget.AnimOffset = Vector2.zero
+            Widget.AnimScale = 1
+            if not Show then
+                Widget.Outer.Visible = false
+            end
+            ApplyVisual(Widget)
+            ApplyPosition(Widget)
+            if not Widget.Destroyed then
+                Library:SafeCallback(FinalCallback, Widget)
+            end
+            return
+        end
+
+        task.spawn(function()
+            local Start = os.clock()
+            while not Widget.Destroyed and Widget.AnimToken == Token do
+                local Alpha = math.clamp((os.clock() - Start) / Time, 0, 1)
+                local Eased = Show and EaseOut(Alpha) or EaseIn(Alpha)
+                local ShownAlpha = Show and Eased or (1 - Eased)
+                Widget.AnimAlpha = 1 - ShownAlpha
+
+                if Style == 'Scale' then
+                    Widget.AnimScale = 0.6 + 0.4 * ShownAlpha
+                    Widget.AnimOffset = Vector2.zero
+                elseif Slide.Magnitude > 0 then
+                    Widget.AnimScale = 1
+                    Widget.AnimOffset = Slide * (Show and (1 - Eased) or Eased)
+                else
+                    Widget.AnimScale = 1
+                    Widget.AnimOffset = Vector2.zero
+                end
+
+                ApplyVisual(Widget)
+                ApplyPosition(Widget)
+
+                if Alpha >= 1 then
+                    break
+                end
+                RenderStepped:Wait()
+            end
+
+            if not Widget.Destroyed and Widget.AnimToken == Token then
+                Widget.AnimAlpha = Show and 0 or 1
+                Widget.AnimOffset = Vector2.zero
+                Widget.AnimScale = 1
+                if not Show then
+                    Widget.Outer.Visible = false
+                end
+                ApplyVisual(Widget)
+                ApplyPosition(Widget)
+                Library:SafeCallback(FinalCallback, Widget)
+            end
+        end)
+    end
+
+    local function CancelDuration(Widget)
+        Widget.DurationToken = nil
+        if Widget.DurationTimer then
+            pcall(task.cancel, Widget.DurationTimer)
+            Widget.DurationTimer = nil
+        end
+    end
+
+    local function StartDuration(Widget)
+        CancelDuration(Widget)
+        local Duration = tonumber(Widget.Duration) or 0
+        if Duration > 0 then
+            local Token = {}
+            Widget.DurationToken = Token
+            Widget.DurationTimer = task.delay(Duration, function()
+                Widget.DurationTimer = nil
+                if not Widget.Destroyed and Widget.DurationToken == Token and Widget.ShownState then
+                    Widget:Hide()
+                end
+            end)
+        end
+    end
+
+    local function RefreshOverlayInput(Widget)
+        if not Widget.Hit then
+            return
+        end
+        Widget.Hit.Visible = Widget.Clickable == true or (Widget.Draggable == true and not Widget.Locked)
+    end
+
+    local function AddOverlayRowItem(Widget, Object, IsText)
+        local Item = { Object = Object; Text = IsText == true }
+        table.insert(Widget.RowItems, Item)
+        return Item
+    end
+
+    local function MeasureOverlayItem(Item)
+        local Object = Item.Object
+        if not Object or not Object.Parent or Object.Visible == false then
+            return 0, 0
+        end
+        if Item.Text then
+            if Object.Text == '' then
+                return 0, 0
+            end
+            local Width, Height = Library:GetTextBounds(Object.Text, Object.Font, Object.TextSize)
+            return math.ceil(Width) + 2, math.ceil(Height)
+        end
+        local Size = Item.Size or Object.Size
+        return Size.X.Offset, Size.Y.Offset
+    end
+
+    local function MeasureOverlayRow(Widget, Gap)
+        local TotalWidth, MaxHeight, Count = 0, 0, 0
+        for _, Item in next, Widget.RowItems do
+            local Width, Height = MeasureOverlayItem(Item)
+            if Width > 0 or Height > 0 then
+                if Count > 0 then
+                    TotalWidth = TotalWidth + Gap
+                end
+                TotalWidth = TotalWidth + Width
+                MaxHeight = math.max(MaxHeight, Height)
+                Count = Count + 1
+            end
+        end
+        return TotalWidth, MaxHeight
+    end
+
+    local function LayoutOverlayRow(Widget, PadX, Gap, Center)
+        local Width = Widget.Outer.Size.X.Offset
+        local Height = Widget.Outer.Size.Y.Offset
+        local TotalWidth = MeasureOverlayRow(Widget, Gap)
+        local CursorX = PadX
+
+        if Center and TotalWidth < Width - PadX * 2 then
+            CursorX = (Width - TotalWidth) / 2
+        end
+
+        for _, Item in next, Widget.RowItems do
+            local Object = Item.Object
+            if Object and Object.Parent then
+                local ItemWidth, ItemHeight = MeasureOverlayItem(Item)
+                if ItemWidth > 0 or ItemHeight > 0 then
+                    if Item.Text then
+                        Object.Size = UDim2.fromOffset(math.ceil(ItemWidth), math.ceil(ItemHeight))
+                    end
+                    Object.Position = UDim2.fromOffset(math.floor(CursorX), math.floor((Height - ItemHeight) / 2))
+                    CursorX = CursorX + ItemWidth + Gap
+                end
+            end
+        end
+    end
+
+    local function CreateOverlayText(Widget, Name, Alignment)
+        local ColorGetter
+        if Name == 'Title' then
+            ColorGetter = function() return Widget.TitleColor or Library.FontColor end
+        elseif Name == 'Value' then
+            ColorGetter = function() return Widget.ValueColor or Library.AccentColor end
+        else
+            ColorGetter = function() return Widget.TextColor or Library.FontColor end
+        end
+
+        local Label = Library:Create('TextLabel', {
+            Name = Name;
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Font = Library.Font;
+            Text = '';
+            TextColor3 = ColorGetter();
+            TextSize = math.max(Library.FontSize - 2, 8);
+            TextXAlignment = Alignment or Enum.TextXAlignment.Left;
+            TextYAlignment = Enum.TextYAlignment.Center;
+            TextWrapped = false;
+            Size = UDim2.fromOffset(0, 0);
+            ZIndex = Widget.ZIndex + 4;
+            Parent = Widget.Content;
+        })
+        Library:ApplyTextStroke(Label)
+        local LabelCorner = Label:FindFirstChildOfClass('UICorner')
+        if LabelCorner then
+            LabelCorner:Destroy()
+        end
+        AddOverlayPart(Widget, Label, 'TextTransparency', 'Content', Widget.TextTransparency)
+        Library:AddToRegistry(Label, { TextColor3 = ColorGetter })
+        return Label
+    end
+
+    local function CreateOverlayAccentBar(Widget, Side)
+        local Thickness = Widget.AccentThickness or 2
+        local Properties = {
+            Name = 'Accent';
+            BackgroundColor3 = Widget.AccentColor or Library.AccentColor;
+            BorderSizePixel = 0;
+            ZIndex = Widget.ZIndex + 2;
+            Parent = Widget.Inner;
+        }
+
+        if Side == 'Top' then
+            Properties.Position = UDim2.fromOffset(0, 0)
+            Properties.Size = UDim2.new(1, 0, 0, Thickness)
+        elseif Side == 'Bottom' then
+            Properties.AnchorPoint = Vector2.new(0, 1)
+            Properties.Position = UDim2.new(0, 0, 1, 0)
+            Properties.Size = UDim2.new(1, 0, 0, Thickness)
+        elseif Side == 'Right' then
+            Properties.AnchorPoint = Vector2.new(1, 0)
+            Properties.Position = UDim2.new(1, 0, 0, 0)
+            Properties.Size = UDim2.new(0, Thickness, 1, 0)
+        else
+            Properties.Position = UDim2.fromOffset(0, 0)
+            Properties.Size = UDim2.new(0, Thickness, 1, 0)
+        end
+
+        local Bar = Library:Create('Frame', Properties)
+        Library:AddToRegistry(Bar, {
+            BackgroundColor3 = function()
+                return Widget.AccentColor or Library.AccentColor
+            end;
+        })
+        Widget.AccentBar = Bar
+        Widget.AccentPart = AddOverlayPart(Widget, Bar, 'BackgroundTransparency', 'Surface', Widget.Transparency)
+    end
+
+    local function InitOverlayMethods(Widget)
+        function Widget:Show(Text)
+            if self.Destroyed or not self.Outer.Parent then
+                return self
+            end
+
+            if type(Text) == 'string' then
+                self:SetText(Text)
+            end
+
+            if self.ShownState and self.Outer.Visible then
+                StartDuration(self)
+                return self
+            end
+
+            self.ShownState = true
+            self.AnimToken = nil
+            self.Outer.Visible = true
+
+            local Style = self.EnterStyle or 'Fade'
+            self.AnimAlpha = 1
+            self.AnimOffset = GetSlideOffset(Style)
+            self.AnimScale = Style == 'Scale' and 0.6 or 1
+            ApplyVisual(self)
+            ApplyPosition(self)
+            Animate(self, true)
+            StartDuration(self)
+            return self
+        end
+
+        function Widget:Hide()
+            if self.Destroyed or not self.Outer.Visible then
+                self.ShownState = false
+                CancelDuration(self)
+                return self
+            end
+
+            self.ShownState = false
+            CancelDuration(self)
+            Animate(self, false)
+            return self
+        end
+
+        function Widget:Toggle(Value)
+            if Value == nil then
+                Value = not (self.ShownState and self.Outer.Visible)
+            end
+            if Value then
+                self:Show()
+            else
+                self:Hide()
+            end
+            return self
+        end
+
+        function Widget:Destroy()
+            if self.Destroyed then
+                return
+            end
+
+            self.Destroyed = true
+            self.AnimToken = nil
+            self.ShownState = false
+            CancelDuration(self)
+
+            if ActiveOverlayDrag and ActiveOverlayDrag.Widget == self then
+                ActiveOverlayDrag = nil
+            end
+
+            for _, Entry in next, self.Modules do
+                local Module = Entry.Module
+                if Module and type(Module.Destroy) == 'function' then
+                    pcall(Module.Destroy, Module, Entry.Instance, self)
+                end
+            end
+            self.Modules = {}
+
+            Library.Overlays[self] = nil
+
+            if self.Outer then
+                for _, Descendant in next, self.Outer:GetDescendants() do
+                    if Library.RegistryMap[Descendant] then
+                        Library:RemoveFromRegistry(Descendant)
+                    end
+                end
+                self.Outer:Destroy()
+            end
+        end
+
+        function Widget:SetText(Text)
+            if self.Destroyed then
+                return self
+            end
+            Text = tostring(Text or '')
+            self.TextValue = Text
+            if self.TextObject then
+                self.TextObject.Text = Text
+            end
+            if self.Resize then
+                self:Resize()
+            end
+            return self
+        end
+
+        function Widget:GetText()
+            return self.TextValue or ''
+        end
+
+        function Widget:SetBackgroundColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.BackgroundColor = Color
+            ApplyWidgetColors(self)
+            return self
+        end
+
+        function Widget:SetColor(Color, TextColor)
+            self:SetBackgroundColor(Color)
+            if typeof(TextColor) == 'Color3' then
+                self:SetTextColor(TextColor)
+            end
+            return self
+        end
+
+        function Widget:SetBorderColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.BorderColor = Color
+            ApplyWidgetColors(self)
+            return self
+        end
+
+        function Widget:SetTextColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.TextColor = Color
+            ApplyWidgetColors(self)
+            return self
+        end
+
+        function Widget:SetAccentColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.AccentColor = Color
+            ApplyWidgetColors(self)
+            return self
+        end
+
+        function Widget:SetDotColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.DotColor = Color
+            ApplyWidgetColors(self)
+            return self
+        end
+
+        function Widget:SetTransparency(Value)
+            local T = math.clamp(tonumber(Value) or 0, 0, 1)
+            self.Transparency = T
+            for _, Part in next, self.Parts do
+                if Part.Group == 'Surface' then
+                    Part.Base = T
+                end
+            end
+            ApplyVisual(self)
+            return self
+        end
+
+        function Widget:GetTransparency()
+            return self.Transparency
+        end
+
+        function Widget:SetTextTransparency(Value)
+            local T = math.clamp(tonumber(Value) or 0, 0, 1)
+            self.TextTransparency = T
+            for _, Part in next, self.Parts do
+                if Part.Group == 'Content' then
+                    Part.Base = T
+                end
+            end
+            ApplyVisual(self)
+            return self
+        end
+
+        function Widget:SetCornerRadius(Radius)
+            self.CornerRadius = ToOverlayCorner(Radius, self.CornerRadius)
+            self.Corner.CornerRadius = self.CornerRadius
+            return self
+        end
+
+        function Widget:GetCornerRadius()
+            return self.CornerRadius
+        end
+
+        function Widget:SetBorderThickness(Thickness)
+            self.Stroke.Thickness = math.max(tonumber(Thickness) or 1, 0)
+            return self
+        end
+
+        function Widget:SetSize(Size)
+            local NewSize = ToOverlayUDim2(Size)
+            if not NewSize then
+                return self
+            end
+            self.FixedSize = NewSize
+            self.Outer.Size = NewSize
+            if self.Resize then
+                self:Resize()
+            else
+                ApplyPosition(self)
+            end
+            if self.ClampToScreen ~= false then
+                ClampOverlay(self)
+            end
+            return self
+        end
+
+        function Widget:GetSize()
+            return self.Outer.Size
+        end
+
+        function Widget:SetPosition(Position)
+            local NewPosition = ToOverlayUDim2(Position)
+            if not NewPosition then
+                return self
+            end
+            self.Follow = false
+            self.BasePosition = NewPosition
+            ApplyPosition(self)
+            if self.ClampToScreen ~= false then
+                ClampOverlay(self)
+            end
+            return self
+        end
+
+        function Widget:GetPosition()
+            return self.BasePosition
+        end
+
+        function Widget:SetOffset(Offset)
+            local NewOffset = ToOverlayVector2(Offset)
+            if NewOffset then
+                self.Offset = NewOffset
+            end
+            return self
+        end
+
+        function Widget:SetAnchor(Anchor, Offset)
+            if OverlayAnchors[Anchor] then
+                self.AnchorFraction = OverlayAnchors[Anchor]
+            end
+            if Offset then
+                self:SetOffset(Offset)
+            end
+            return self
+        end
+
+        function Widget:SetAnchorPoint(Point)
+            local NewPoint = ToOverlayVector2(Point)
+            if NewPoint then
+                self.Outer.AnchorPoint = NewPoint
+                ApplyPosition(self)
+            end
+            return self
+        end
+
+        function Widget:Attach(Parent, Anchor, Offset)
+            self.ParentObject = Parent
+            if OverlayAnchors[Anchor] then
+                self.AnchorFraction = OverlayAnchors[Anchor]
+            end
+            if Offset then
+                self.Offset = ToOverlayVector2(Offset) or self.Offset
+            end
+            self.Follow = Parent ~= nil
+            ApplyPosition(self)
+            return self
+        end
+
+        function Widget:Detach(Position)
+            self.Follow = false
+            self.ParentObject = nil
+            self.BasePosition = ToOverlayUDim2(Position) or UDim2.fromOffset(self.Outer.Position.X.Offset, self.Outer.Position.Y.Offset)
+            ApplyPosition(self)
+            return self
+        end
+
+        function Widget:Place(Anchor, Offset)
+            if OverlayAnchors[Anchor] then
+                self.AnchorFraction = OverlayAnchors[Anchor]
+            end
+            if Offset then
+                self.Offset = ToOverlayVector2(Offset) or self.Offset
+            end
+            self.Follow = false
+            self.ParentObject = nil
+            PlaceOverlayByAnchor(self)
+            if self.ClampToScreen ~= false then
+                ClampOverlay(self)
+            end
+            return self
+        end
+
+        function Widget:SetDuration(Seconds)
+            self.Duration = tonumber(Seconds) or 0
+            if self.ShownState then
+                StartDuration(self)
+            end
+            return self
+        end
+
+        function Widget:SetEnterStyle(Style, Time)
+            self.EnterStyle = Style
+            if tonumber(Time) then
+                self.EnterTime = tonumber(Time)
+            end
+            return self
+        end
+
+        function Widget:SetExitStyle(Style, Time)
+            self.ExitStyle = Style
+            if tonumber(Time) then
+                self.ExitTime = tonumber(Time)
+            end
+            return self
+        end
+
+        function Widget:SetMargin(Margin)
+            self.Margin = tonumber(Margin) or self.Margin
+            return self
+        end
+
+        function Widget:SetClampToScreen(Bool)
+            self.ClampToScreen = Bool ~= false
+            return self
+        end
+
+        function Widget:SetZIndex(ZIndex)
+            local NewZ = tonumber(ZIndex)
+            if not NewZ then
+                return self
+            end
+            local Delta = NewZ - self.ZIndex
+            self.ZIndex = NewZ
+            for _, Descendant in next, self.Outer:GetDescendants() do
+                if Descendant:IsA('GuiObject') then
+                    Descendant.ZIndex = Descendant.ZIndex + Delta
+                end
+            end
+            return self
+        end
+
+        function Widget:SetDraggable(Bool)
+            self.Draggable = Bool == true
+            RefreshOverlayInput(self)
+            return self
+        end
+
+        function Widget:SetLocked(Bool)
+            self.Locked = Bool == true
+            if self.Locked then
+                self.Follow = false
+                self.BasePosition = UDim2.fromOffset(self.Outer.Position.X.Offset, self.Outer.Position.Y.Offset)
+            end
+            RefreshOverlayInput(self)
+            return self
+        end
+
+        function Widget:SetClickable(Bool)
+            self.Clickable = Bool == true
+            RefreshOverlayInput(self)
+            return self
+        end
+
+        function Widget:OnClick(Func)
+            if type(Func) == 'function' then
+                self.ClickCallback = Func
+                self.Clickable = true
+                RefreshOverlayInput(self)
+            end
+            return self
+        end
+
+        function Widget:OnHold(Func)
+            if type(Func) == 'function' then
+                self.HoldCallback = Func
+                self.Clickable = true
+                RefreshOverlayInput(self)
+            end
+            return self
+        end
+
+        function Widget:OnShow(Func)
+            if type(Func) == 'function' then
+                self.OnShown = Func
+            end
+            return self
+        end
+
+        function Widget:OnHide(Func)
+            if type(Func) == 'function' then
+                self.OnHidden = Func
+            end
+            return self
+        end
+
+        function Widget:OnMove(Func)
+            if type(Func) == 'function' then
+                self.Moved = Func
+            end
+            return self
+        end
+
+        function Widget:OnToggle(Func)
+            if type(Func) == 'function' then
+                self.ToggleCallback = Func
+            end
+            return self
+        end
+
+        function Widget:FireClick()
+            if self.Destroyed then
+                return self
+            end
+
+            local Mode = self.ClickMode or 'Once'
+            if Mode == 'Twice' then
+                local Now = tick()
+                if Now - (self.LastClick or 0) <= 0.4 then
+                    self.LastClick = 0
+                else
+                    self.LastClick = Now
+                    return self
+                end
+            end
+
+            if self.ToggleMode then
+                self:SetActive(not self.Active)
+            end
+
+            if type(self.ClickCallback) == 'function' then
+                Library:SafeCallback(self.ClickCallback, self)
+            end
+            return self
+        end
+
+        function Widget:SetActive(Active)
+            self.Active = Active and true or false
+            ApplyVisual(self)
+            Library:SafeCallback(self.ToggleCallback, self.Active, self)
+            return self
+        end
+
+        function Widget:GetActive()
+            return self.Active == true
+        end
+
+        function Widget:SetToggleMode(Bool, Active)
+            self.ToggleMode = Bool == true
+            if not self.ToggleMode then
+                self.Active = true
+            elseif Active ~= nil then
+                self.Active = Active and true or false
+            end
+            ApplyVisual(self)
+            return self
+        end
+
+        function Widget:SetClickMode(Mode)
+            if Mode == 'Once' or Mode == 'Twice' or Mode == 'Hold' then
+                self.ClickMode = Mode
+            end
+            return self
+        end
+
+        function Widget:SetHoldTime(Seconds)
+            self.HoldTime = tonumber(Seconds) or self.HoldTime
+            return self
+        end
+
+        function Widget:GetFrame()
+            return self.Outer
+        end
+
+        function Widget:SetIcon(IconName, Fallback)
+            if self.Destroyed or type(IconName) ~= 'string' then
+                return self
+            end
+
+            if not self.IconObject then
+                local Icon = Library:Create('TextLabel', {
+                    Name = 'Icon';
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    Font = Library.Font;
+                    Text = '';
+                    TextColor3 = self.IconColor or self.TextColor or Library.FontColor;
+                    TextSize = math.max(Library.FontSize, 12);
+                    TextXAlignment = Enum.TextXAlignment.Center;
+                    TextYAlignment = Enum.TextYAlignment.Center;
+                    Size = UDim2.fromOffset(16, 16);
+                    ZIndex = self.ZIndex + 4;
+                    Parent = self.Content;
+                })
+                Library:ApplyTextStroke(Icon)
+                Library:AddToRegistry(Icon, {
+                    TextColor3 = function()
+                        return self.IconColor or self.TextColor or Library.FontColor
+                    end;
+                })
+                AddOverlayPart(self, Icon, 'TextTransparency', 'Content', self.TextTransparency)
+                self.IconObject = Icon
+                table.insert(self.RowItems, 1, { Object = Icon })
+            end
+
+            local Target = self.IconObject
+            self.Icon = IconName
+            task.spawn(function()
+                if not self.Destroyed and Target and Target.Parent then
+                    Library:SetIcon(Target, IconName, Fallback or '')
+                end
+            end)
+            if self.Resize then
+                self:Resize()
+            end
+            return self
+        end
+
+        function Widget:AddLabel(Info)
+            if self.Destroyed then
+                return
+            end
+            local Config = type(Info) == 'table' and Info or { Text = tostring(Info or '') }
+            local Label = Library:Create('TextLabel', {
+                Name = Config.Name or 'Label';
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Font = Library.Font;
+                Text = tostring(Config.Text or Config.Title or '');
+                TextColor3 = Config.TextColor or Config.Color or Library.FontColor;
+                TextSize = tonumber(Config.TextSize) or math.max(Library.FontSize - 2, 8);
+                TextXAlignment = Config.TextXAlignment or Enum.TextXAlignment.Left;
+                TextYAlignment = Enum.TextYAlignment.Center;
+                Size = UDim2.fromOffset(0, 0);
+                ZIndex = Config.ZIndex or (self.ZIndex + 4);
+                Parent = Config.Parent or self.Content;
+            })
+            Library:ApplyTextStroke(Label)
+            local LabelCorner = Label:FindFirstChildOfClass('UICorner')
+            if LabelCorner then
+                LabelCorner:Destroy()
+            end
+            if typeof(Config.Size) == 'UDim2' then
+                Label.Size = Config.Size
+                table.insert(self.RowItems, { Object = Label })
+            else
+                table.insert(self.RowItems, { Object = Label; Text = true })
+            end
+            if Config.Icon then
+                local Icon = Library:Create('TextLabel', {
+                    Name = 'Icon';
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    Text = '';
+                    TextColor3 = Config.TextColor or Config.Color or Library.FontColor;
+                    TextSize = Label.TextSize;
+                    Size = UDim2.fromOffset(14, 14);
+                    ZIndex = Label.ZIndex;
+                    Parent = Label.Parent;
+                })
+                Library:AddToRegistry(Icon, { TextColor3 = function() return Config.TextColor or Config.Color or Library.FontColor end })
+                table.insert(self.RowItems, { Object = Icon })
+                task.spawn(function()
+                    if not self.Destroyed and Icon and Icon.Parent then
+                        Library:SetIcon(Icon, Config.Icon, '')
+                    end
+                end)
+            end
+            if type(Config.Callback) == 'function' or type(Config.OnClick) == 'function' then
+                Library:ConnectTap(Label, function()
+                    Library:SafeCallback(Config.Callback or Config.OnClick, Label, self)
+                end)
+            end
+            if self.Resize then
+                self:Resize()
+            end
+            return Label
+        end
+
+        function Widget:AddButton(Info)
+            if self.Destroyed then
+                return
+            end
+            local Config = type(Info) == 'table' and Info or { Text = tostring(Info or '') }
+            local Button = Library:Create('TextButton', {
+                Name = Config.Name or 'Button';
+                BackgroundColor3 = Config.BackgroundColor3 or Config.Color or Library.MainColor;
+                BorderColor3 = Config.BorderColor3 or Library.OutlineColor;
+                BorderMode = Enum.BorderMode.Inset;
+                BorderSizePixel = 1;
+                Position = Config.Position or UDim2.fromOffset(0, 0);
+                Size = Config.Size or UDim2.fromOffset(tonumber(Config.Width) or 60, tonumber(Config.Height) or 16);
+                Font = Library.Font;
+                Text = tostring(Config.Text or '');
+                TextColor3 = Config.TextColor or Library.FontColor;
+                TextSize = tonumber(Config.TextSize) or math.max(Library.FontSize - 2, 8);
+                AutoButtonColor = false;
+                ZIndex = Config.ZIndex or (self.ZIndex + 4);
+                Parent = Config.Parent or self.Content;
+            })
+            if not Config.BackgroundColor3 and not Config.Color then
+                Library:AddToRegistry(Button, {
+                    BackgroundColor3 = 'MainColor';
+                    BorderColor3 = 'OutlineColor';
+                    TextColor3 = 'FontColor';
+                })
+            end
+            if Config.Place ~= false and not Config.Position then
+                table.insert(self.RowItems, { Object = Button })
+            end
+            Library:ConnectTap(Button, function()
+                local Callback = Config.Func or Config.Callback or Config.OnClick
+                if type(Callback) == 'function' then
+                    Library:SafeCallback(Callback, Button, self)
+                end
+            end)
+            if type(Config.Builder) == 'function' then
+                Library:SafeCallback(Config.Builder, Button, self)
+            end
+            if self.Resize then
+                self:Resize()
+            end
+            return Button
+        end
+
+        function Widget:AddImage(Info)
+            if self.Destroyed then
+                return
+            end
+            local Config = type(Info) == 'table' and Info or { Image = tostring(Info or '') }
+            local Image = Library:Create('ImageLabel', {
+                Name = Config.Name or 'Image';
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Image = Config.Image or Config.ImageId or '';
+                ImageColor3 = Config.ImageColor3 or Config.Color or Color3.new(1, 1, 1);
+                ImageTransparency = Config.ImageTransparency or 0;
+                ScaleType = Config.ScaleType or Enum.ScaleType.Fit;
+                Size = Config.Size or UDim2.fromOffset(tonumber(Config.Width) or 16, tonumber(Config.Height) or 16);
+                ZIndex = Config.ZIndex or (self.ZIndex + 4);
+                Parent = Config.Parent or self.Content;
+            })
+            table.insert(self.RowItems, { Object = Image })
+            if type(Config.Callback) == 'function' or type(Config.OnClick) == 'function' then
+                Library:ConnectTap(Image, function()
+                    Library:SafeCallback(Config.Callback or Config.OnClick, Image, self)
+                end)
+            end
+            if self.Resize then
+                self:Resize()
+            end
+            return Image
+        end
+
+        function Widget:AddFrame(Info)
+            if self.Destroyed then
+                return
+            end
+            local Config = type(Info) == 'table' and Info or {}
+            local Frame = Library:Create('Frame', {
+                Name = Config.Name or 'Custom';
+                BackgroundColor3 = Config.BackgroundColor3 or Config.Color or Library.MainColor;
+                BackgroundTransparency = Config.BackgroundTransparency or 0;
+                BorderColor3 = Config.BorderColor3 or Library.OutlineColor;
+                BorderMode = Enum.BorderMode.Inset;
+                BorderSizePixel = Config.BorderSizePixel or 1;
+                Position = Config.Position or UDim2.fromOffset(0, 0);
+                Size = Config.Size or UDim2.fromOffset(tonumber(Config.Width) or 40, tonumber(Config.Height) or 16);
+                ZIndex = Config.ZIndex or (self.ZIndex + 4);
+                Parent = Config.Parent or self.Content;
+            })
+            if Config.Place ~= false and not Config.Position then
+                table.insert(self.RowItems, { Object = Frame })
+            end
+            if type(Config.Builder) == 'function' then
+                Library:SafeCallback(Config.Builder, Frame, self)
+            end
+            if type(Config.Children) == 'table' then
+                for _, Child in next, Config.Children do
+                    if typeof(Child) == 'Instance' then
+                        Child.Parent = Frame
+                    end
+                end
+            end
+            if self.Resize then
+                self:Resize()
+            end
+            return Frame
+        end
+
+        function Widget:AddModule(Module)
+            if self.Destroyed or Module == nil then
+                return
+            end
+
+            local Entry = {}
+            local Host = self.Content or self.Outer
+            local Mount = nil
+
+            if type(Module) == 'function' then
+                Mount = Module
+            elseif type(Module) == 'table' then
+                Entry.Module = Module
+                Mount = Module.Mount or Module.Create or Module.Builder
+                if Module.Parent == 'Screen' then
+                    Host = self.Outer.Parent
+                elseif Module.Parent == 'Outer' then
+                    Host = self.Outer
+                elseif Module.Parent == 'Inner' then
+                    Host = self.Inner
+                elseif typeof(Module.Parent) == 'Instance' then
+                    Host = Module.Parent
+                end
+            end
+
+            if type(Mount) == 'function' then
+                local Result = Mount(Host, self)
+                if typeof(Result) == 'Instance' then
+                    Entry.Instance = Result
+                end
+            end
+
+            table.insert(self.Modules, Entry)
+            if self.Resize then
+                self:Resize()
+            end
+            return Entry.Instance
+        end
+
+        function Widget:AddCustom(Func)
+            return self:AddModule(Func)
+        end
+
+        function Widget:AddSpacer(Width)
+            if self.Destroyed then
+                return
+            end
+            local Spacer = Library:Create('Frame', {
+                Name = 'Spacer';
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Size = UDim2.fromOffset(tonumber(Width) or 4, 1);
+                Position = UDim2.fromOffset(0, 0);
+                ZIndex = self.ZIndex + 2;
+                Parent = self.Content;
+            })
+            table.insert(self.RowItems, { Object = Spacer })
+            if self.Resize then
+                self:Resize()
+            end
+            return Spacer
+        end
+    end
+
+    local function BindOverlayInput(Widget, InputObject)
+        InputObject.InputBegan:Connect(function(Input)
+            if Widget.Destroyed or not Widget.Outer.Visible or not Library:IsTapInput(Input) then
+                return
+            end
+
+            local CanDrag = Widget.Draggable == true and not Widget.Locked
+            local CanClick = Widget.Clickable == true
+            if not CanDrag and not CanClick then
+                return
+            end
+
+            local StartPointer = Input.Position
+            local StartOuterPosition = Widget.Outer.Position
+            local Moved = false
+            local Holding = true
+            local HoldToken = {}
+            Widget.HoldToken = HoldToken
+
+            local DragRecord = nil
+            if CanDrag then
+                DragRecord = {
+                    Widget = Widget;
+                    Input = Input;
+                    StartPointer = StartPointer;
+                    StartOuterPosition = StartOuterPosition;
+                    Moved = false;
+                }
+                ActiveOverlayDrag = DragRecord
+            end
+
+            if CanClick and (Widget.ClickMode or 'Once') == 'Hold' then
+                local HoldTime = tonumber(Widget.HoldTime) or 0.4
+                task.delay(HoldTime, function()
+                    if Widget.Destroyed or not Holding or Moved or Widget.HoldToken ~= HoldToken then
+                        return
+                    end
+                    if DragRecord and DragRecord.Moved then
+                        return
+                    end
+                    Widget.HoldToken = nil
+                    Holding = false
+                    local Callback = Widget.HoldCallback or Widget.ClickCallback
+                    Library:SafeCallback(Callback, Widget)
+                end)
+            end
+
+            local ChangedConnection = InputService.InputChanged:Connect(function(Change)
+                if Change ~= Input and Change.UserInputType ~= Enum.UserInputType.MouseMovement then
+                    return
+                end
+                if (Change.Position - StartPointer).Magnitude > 3 then
+                    Moved = true
+                end
+            end)
+
+            local EndedConnection
+            EndedConnection = Input.Changed:Connect(function()
+                if Input.UserInputState ~= Enum.UserInputState.End then
+                    return
+                end
+                EndedConnection:Disconnect()
+                ChangedConnection:Disconnect()
+                Holding = false
+                Widget.HoldToken = nil
+
+                if DragRecord and ActiveOverlayDrag == DragRecord then
+                    ActiveOverlayDrag = nil
+                end
+                if DragRecord and DragRecord.Moved then
+                    Moved = true
+                end
+
+                if Widget.Destroyed then
+                    return
+                end
+
+                if Moved then
+                    if DragRecord then
+                        ClampOverlay(Widget)
+                        Library:SafeCallback(Widget.Moved, Widget)
+                    end
+                    return
+                end
+
+                if not CanClick or (Widget.ClickMode or 'Once') == 'Hold' then
+                    return
+                end
+
+                Widget:FireClick()
+            end)
+        end)
+    end
+
+    local function NewOverlayWidget(Config, Kind, DefaultBackground)
+        local Widget = {
+            Kind = Kind;
+            Id = Config.Id or Config.Name;
+            Destroyed = false;
+            Parts = {};
+            RowItems = {};
+            Modules = {};
+            ZIndex = tonumber(Config.ZIndex) or Library.OverlayConfig.ZIndex;
+            Margin = tonumber(Config.Margin) or Library.OverlayConfig.Margin;
+            EnterStyle = Config.Enter or Config.EnterStyle or Library.OverlayConfig.Enter;
+            ExitStyle = Config.Exit or Config.ExitStyle or Library.OverlayConfig.Exit;
+            EnterTime = tonumber(Config.EnterTime) or Library.OverlayConfig.EnterTime;
+            ExitTime = tonumber(Config.ExitTime) or Library.OverlayConfig.ExitTime;
+            Duration = tonumber(Config.Duration) or 0;
+            Visible = Config.Visible ~= false;
+            ClampToScreen = Config.ClampToScreen ~= false;
+            DefaultBackground = DefaultBackground or 'MainColor';
+            BackgroundColor = Config.BackgroundColor3 or Config.Color;
+            BorderColor = Config.BorderColor3;
+            TextColor = Config.TextColor;
+            AccentColor = Config.AccentColor;
+            Transparency = math.clamp(tonumber(Config.Transparency) or 0, 0, 1);
+            TextTransparency = math.clamp(tonumber(Config.TextTransparency) or 0, 0, 1);
+            Follow = false;
+            Draggable = false;
+            Locked = Config.Locked == true;
+            Clickable = false;
+            ToggleMode = Config.ToggleMode == true;
+            Active = true;
+            ClickMode = Config.ClickMode or 'Once';
+            HoldTime = tonumber(Config.HoldTime) or 0.4;
+            BasePosition = ToOverlayUDim2(Config.Position) or UDim2.fromOffset(10, 10);
+            AnchorFraction = OverlayAnchors[Config.Anchor] or Vector2.zero;
+            Offset = ToOverlayVector2(Config.Offset) or Vector2.zero;
+            AnimOffset = Vector2.zero;
+            AnimAlpha = 1;
+            AnimScale = 1;
+            ShownState = false;
+            OnShown = Config.OnShow;
+            OnHidden = Config.OnHide;
+            Moved = Config.OnMove;
+            ClickCallback = Config.OnClick or Config.Action;
+            HoldCallback = Config.OnHold;
+            ToggleCallback = Config.OnToggle;
+        }
+
+        local Gui = Config.Gui or Library.PopupGui or ScreenGui
+        local Size = Config.Size
+        if typeof(Size) ~= 'UDim2' then
+            Size = UDim2.fromOffset(tonumber(Config.Width) or 100, tonumber(Config.Height) or 22)
+        end
+
+        local Outer = Library:Create('Frame', {
+            Name = (type(Widget.Id) == 'string' and Widget.Id or Kind) .. '_Overlay';
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Position = Widget.BasePosition;
+            Size = Size;
+            Visible = false;
+            ClipsDescendants = false;
+            ZIndex = Widget.ZIndex;
+            Parent = Gui;
+        })
+        Outer:SetAttribute('OverlayRoot', true)
+        local AutoCorner = Outer:FindFirstChildOfClass('UICorner')
+        if AutoCorner then
+            AutoCorner:Destroy()
+        end
+        if typeof(Config.AnchorPoint) == 'Vector2' then
+            Outer.AnchorPoint = Config.AnchorPoint
+        end
+
+        local Inner = Library:Create('Frame', {
+            Name = 'Inner';
+            BackgroundColor3 = Library[Widget.DefaultBackground] or Library.MainColor;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = Widget.ZIndex + 1;
+            Parent = Outer;
+        })
+        Inner:SetAttribute('OverlayCorner', true)
+
+        local Corner = Inner:FindFirstChildOfClass('UICorner')
+        if not Corner then
+            Corner = Library:Create('UICorner', { Parent = Inner })
+        end
+        Corner.CornerRadius = Library.CornerRadius or UDim.new(0, 3)
+
+        local Stroke = Library:Create('UIStroke', {
+            Name = 'Border';
+            Color = Library.OutlineColor;
+            Thickness = tonumber(Config.BorderThickness) or 1;
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+            Parent = Inner;
+        })
+
+        Library:AddToRegistry(Inner, {
+            BackgroundColor3 = function()
+                return Widget.BackgroundColor or Library[Widget.DefaultBackground or 'MainColor']
+            end;
+        })
+        Library:AddToRegistry(Stroke, {
+            Color = function()
+                return Widget.BorderColor or Library.OutlineColor
+            end;
+        })
+
+        local Scale = Library:Create('UIScale', { Scale = 1; Parent = Outer })
+
+        local Hit = Library:Create('TextButton', {
+            Name = 'Hit';
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            Text = '';
+            AutoButtonColor = false;
+            Visible = false;
+            ZIndex = Widget.ZIndex + 10;
+            Parent = Outer;
+        })
+
+        local Content = Library:Create('Frame', {
+            Name = 'Content';
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = Widget.ZIndex + 3;
+            Parent = Inner;
+        })
+        local ContentCorner = Content:FindFirstChildOfClass('UICorner')
+        if ContentCorner then
+            ContentCorner:Destroy()
+        end
+
+        Widget.Outer = Outer
+        Widget.Inner = Inner
+        Widget.Corner = Corner
+        Widget.Stroke = Stroke
+        Widget.Scale = Scale
+        Widget.Hit = Hit
+        Widget.Content = Content
+        Widget.Container = Content
+
+        AddOverlayPart(Widget, Inner, 'BackgroundTransparency', 'Surface', Widget.Transparency)
+        AddOverlayPart(Widget, Stroke, 'Transparency', 'Surface', Widget.Transparency)
+
+        InitOverlayMethods(Widget)
+        BindOverlayInput(Widget, Hit)
+
+        return Widget
+    end
+
+    local function FinishOverlay(Widget, Config)
+        Widget:Resize()
+        ApplyWidgetColors(Widget)
+        ApplyVisual(Widget)
+
+        local PlaceByAnchor = not Widget.Follow and Config and Config.Anchor and not Config.Position
+        if PlaceByAnchor then
+            PlaceOverlayByAnchor(Widget)
+        else
+            ApplyPosition(Widget)
+        end
+        if Widget.ClampToScreen ~= false then
+            ClampOverlay(Widget)
+        end
+
+        task.defer(function()
+            if Widget.Destroyed then
+                return
+            end
+            if PlaceByAnchor and not Widget.Follow then
+                PlaceOverlayByAnchor(Widget)
+            else
+                ApplyPosition(Widget)
+            end
+            if Widget.ClampToScreen ~= false and Widget.Outer.Visible then
+                ClampOverlay(Widget)
+            end
+        end)
+
+        Library.Overlays[Widget] = true
+        RefreshOverlayInput(Widget)
+
+        if Widget.Visible then
+            Widget:Show()
+        else
+            Widget.ShownState = false
+            Widget.AnimAlpha = 1
+            ApplyVisual(Widget)
+        end
+    end
+
+    function Library:CreateIndicator(Config)
+        Config = Config or {}
+        if Library.Unloaded then
+            return
+        end
+
+        local Shape = Config.Shape
+        if Shape ~= 'Dot' and Shape ~= 'Pill' and Shape ~= 'Label' then
+            Shape = (Config.Text ~= nil and Config.Text ~= '') and 'Pill' or 'Dot'
+        end
+
+        local Widget = NewOverlayWidget(Config, 'Indicator', Shape == 'Dot' and 'AccentColor' or 'MainColor')
+        Widget.Shape = Shape
+        Widget.Visible = Config.Visible ~= false
+        Widget.ClickCallback = Config.OnClick or Config.Action
+        Widget.OnShown = Config.OnShow
+        Widget.OnHidden = Config.OnHide
+        Widget.Moved = Config.OnMove
+        Widget.TextValue = tostring(Config.Text or '')
+        Widget.DotColor = Config.DotColor
+        Widget.IconColor = Config.IconColor
+        Widget.PaddingX = tonumber(Config.PaddingX or Config.Padding) or (Shape == 'Dot' and 0 or 7)
+        Widget.PaddingY = tonumber(Config.PaddingY or Config.Padding) or (Shape == 'Dot' and 0 or 3)
+        Widget.DotSize = tonumber(Config.DotSize) or (Shape == 'Dot' and 8 or 6)
+        Widget.Draggable = Config.Draggable == true or (Config.Draggable == nil and Config.Floating == true)
+        Widget.Clickable = Config.Clickable == true or type(Widget.ClickCallback) == 'function'
+        Widget.ClickMode = Config.ClickMode or 'Once'
+        Widget.HoldTime = tonumber(Config.HoldTime) or 0.4
+
+        if typeof(Config.CornerRadius) == 'UDim' or tonumber(Config.CornerRadius) then
+            Widget.CornerRadius = ToOverlayCorner(Config.CornerRadius)
+        elseif Shape == 'Label' then
+            Widget.CornerRadius = Library.CornerRadius or UDim.new(0, 3)
+        else
+            Widget.CornerRadius = UDim.new(1, 0)
+        end
+        Widget.Corner.CornerRadius = Widget.CornerRadius
+
+        if Config.Parent and typeof(Config.Parent) == 'Instance' then
+            Widget.ParentObject = Config.Parent
+            Widget.Follow = true
+            Widget.AnchorFraction = OverlayAnchors[Config.Anchor or 'TopRight'] or Vector2.new(1, 0)
+            local Offset = ToOverlayVector2(Config.Offset)
+            if not Offset and typeof(Config.Position) == 'UDim2' and Config.Position.X.Scale == 0 and Config.Position.Y.Scale == 0 then
+                Offset = Vector2.new(Config.Position.X.Offset, Config.Position.Y.Offset)
+            end
+            Widget.Offset = Offset or Vector2.zero
+        end
+
+        if Shape ~= 'Label' then
+            local Dot = Library:Create('Frame', {
+                Name = 'Dot';
+                BackgroundColor3 = Config.DotColor or Library.AccentColor;
+                BorderSizePixel = 0;
+                Size = UDim2.fromOffset(Widget.DotSize, Widget.DotSize);
+                Position = UDim2.fromOffset(0, 0);
+                ZIndex = Widget.ZIndex + 3;
+                Parent = Widget.Content;
+            })
+            local DotCorner = Dot:FindFirstChildOfClass('UICorner')
+            if not DotCorner then
+                DotCorner = Library:Create('UICorner', { Parent = Dot })
+            end
+            DotCorner.CornerRadius = UDim.new(1, 0)
+            Dot:SetAttribute('OverlayCorner', true)
+            Library:AddToRegistry(Dot, {
+                BackgroundColor3 = function()
+                    return Widget.DotColor or Library.AccentColor
+                end;
+            })
+            AddOverlayPart(Widget, Dot, 'BackgroundTransparency', 'Surface', Widget.Transparency)
+            Widget.Dot = Dot
+            table.insert(Widget.RowItems, { Object = Dot })
+        end
+
+        if Config.Icon then
+            Widget:SetIcon(Config.Icon, Config.IconFallback)
+        end
+
+        local Label = CreateOverlayText(Widget, 'Label', Enum.TextXAlignment.Left)
+        Label.Text = Widget.TextValue
+        Label.TextSize = tonumber(Config.TextSize) or math.max(Library.FontSize - 2, 8)
+        Widget.TextObject = Label
+        if Shape ~= 'Dot' then
+            table.insert(Widget.RowItems, { Object = Label; Text = true })
+        else
+            Label.Visible = false
+        end
+
+        local function Resize()
+            if Widget.Destroyed then
+                return
+            end
+
+            local Gap = 4
+            local TotalWidth, MaxHeight = MeasureOverlayRow(Widget, Gap)
+            local Width = TotalWidth + Widget.PaddingX * 2
+            local Height = math.max(MaxHeight + Widget.PaddingY * 2, Shape == 'Dot' and Widget.DotSize or 0)
+
+            if Widget.FixedSize then
+                if Widget.FixedSize.X.Scale ~= 0 or Widget.FixedSize.Y.Scale ~= 0 then
+                    return
+                end
+                Width = Widget.FixedSize.X.Offset
+                Height = Widget.FixedSize.Y.Offset
+            end
+
+            Widget.Outer.Size = UDim2.fromOffset(math.max(Width, 1), math.max(Height, 1))
+            LayoutOverlayRow(Widget, Widget.PaddingX, Gap, true)
+            ApplyPosition(Widget)
+            if Widget.ClampToScreen ~= false and Widget.Outer.Visible then
+                ClampOverlay(Widget)
+            end
+        end
+        Widget.Resize = Resize
+
+        FinishOverlay(Widget, Config)
+        return Widget
+    end
+
+    function Library:CreateStaticIndicator(Config)
+        Config = Config or {}
+        local NewConfig = {}
+        for Key, Value in next, Config do
+            NewConfig[Key] = Value
+        end
+        NewConfig.Floating = false
+        return Library:CreateIndicator(NewConfig)
+    end
+
+    function Library:CreateFloatingIndicator(Config)
+        Config = Config or {}
+        local NewConfig = {}
+        for Key, Value in next, Config do
+            NewConfig[Key] = Value
+        end
+        NewConfig.Floating = true
+        return Library:CreateIndicator(NewConfig)
+    end
+
+    local function BuildOverlayLabel(Config, Floating)
+        Config = Config or {}
+        if Library.Unloaded then
+            return
+        end
+
+        local Widget = NewOverlayWidget(Config, 'Label', 'MainColor')
+        Widget.Visible = Config.Visible ~= false
+        Widget.ClickCallback = Config.OnClick or Config.Action
+        Widget.OnShown = Config.OnShow
+        Widget.OnHidden = Config.OnHide
+        Widget.Moved = Config.OnMove
+        Widget.TitleColor = Config.TitleColor
+        Widget.ValueColor = Config.ValueColor
+        Widget.IconColor = Config.IconColor
+        Widget.Draggable = Floating
+        if Config.Draggable ~= nil then
+            Widget.Draggable = Config.Draggable == true
+        end
+        Widget.Locked = Config.Locked == true
+        Widget.Clickable = Config.Clickable == true or type(Widget.ClickCallback) == 'function'
+        Widget.PaddingX = tonumber(Config.PaddingX or Config.Padding) or 8
+        Widget.PaddingY = tonumber(Config.PaddingY or Config.Padding) or 4
+        Widget.CornerRadius = ToOverlayCorner(Config.CornerRadius, Library.CornerRadius or UDim.new(0, 3))
+        Widget.Corner.CornerRadius = Widget.CornerRadius
+        Widget.TextValue = tostring(Config.Text or '')
+        Widget.TitleValue = tostring(Config.Title or '')
+        Widget.ValueValue = tostring(Config.Value or '')
+
+        local AccentSide = Config.AccentSide
+        if Config.Accent == false or Config.ShowAccent == false then
+            AccentSide = 'None'
+        end
+        if AccentSide == nil then
+            AccentSide = 'Left'
+        end
+        Widget.AccentSide = AccentSide
+        Widget.AccentThickness = tonumber(Config.AccentThickness) or 2
+
+        if Config.Parent and typeof(Config.Parent) == 'Instance' then
+            Widget.ParentObject = Config.Parent
+            Widget.Follow = true
+            Widget.AnchorFraction = OverlayAnchors[Config.Anchor or 'TopLeft'] or Vector2.zero
+            local Offset = ToOverlayVector2(Config.Offset)
+            if not Offset and typeof(Config.Position) == 'UDim2' and Config.Position.X.Scale == 0 and Config.Position.Y.Scale == 0 then
+                Offset = Vector2.new(Config.Position.X.Offset, Config.Position.Y.Offset)
+            end
+            Widget.Offset = Offset or Vector2.zero
+        end
+
+        if AccentSide ~= 'None' then
+            CreateOverlayAccentBar(Widget, AccentSide)
+        end
+
+        local TitleObject = CreateOverlayText(Widget, 'Title', Enum.TextXAlignment.Left)
+        TitleObject.Text = Widget.TitleValue
+        TitleObject.TextSize = tonumber(Config.TitleSize) or math.max(Library.FontSize - 2, 8)
+        Widget.TitleObject = TitleObject
+        table.insert(Widget.RowItems, { Object = TitleObject; Text = true })
+
+        if Config.Icon then
+            Widget:SetIcon(Config.Icon, Config.IconFallback)
+        end
+
+        local TextObject = CreateOverlayText(Widget, 'Label', Enum.TextXAlignment.Left)
+        TextObject.Text = Widget.TextValue
+        TextObject.TextSize = tonumber(Config.TextSize) or Library.FontSize
+        Widget.TextObject = TextObject
+        table.insert(Widget.RowItems, { Object = TextObject; Text = true })
+
+        local ValueObject = CreateOverlayText(Widget, 'Value', Enum.TextXAlignment.Left)
+        ValueObject.Text = Widget.ValueValue
+        ValueObject.TextSize = tonumber(Config.ValueSize) or math.max(Library.FontSize - 1, 8)
+        Widget.ValueObject = ValueObject
+        table.insert(Widget.RowItems, { Object = ValueObject; Text = true })
+
+        function Widget:SetTitle(Title)
+            self.TitleValue = tostring(Title or '')
+            if self.TitleObject then
+                self.TitleObject.Text = self.TitleValue
+            end
+            if self.Resize then
+                self:Resize()
+            end
+            return self
+        end
+
+        function Widget:SetValue(Value)
+            self.ValueValue = tostring(Value or '')
+            if self.ValueObject then
+                self.ValueObject.Text = self.ValueValue
+            end
+            if self.Resize then
+                self:Resize()
+            end
+            return self
+        end
+
+        function Widget:SetTitleColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.TitleColor = Color
+            ApplyWidgetColors(self)
+            return self
+        end
+
+        function Widget:SetValueColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.ValueColor = Color
+            ApplyWidgetColors(self)
+            return self
+        end
+
+        local function Resize()
+            if Widget.Destroyed then
+                return
+            end
+
+            local Gap = 4
+            local TotalWidth, MaxHeight = MeasureOverlayRow(Widget, Gap)
+            local HorizontalAccent = (Widget.AccentSide == 'Left' or Widget.AccentSide == 'Right') and (Widget.AccentThickness or 0) or 0
+            local VerticalAccent = (Widget.AccentSide == 'Top' or Widget.AccentSide == 'Bottom') and (Widget.AccentThickness or 0) or 0
+            local Width = TotalWidth + Widget.PaddingX * 2 + HorizontalAccent
+            local Height = math.max(MaxHeight + Widget.PaddingY * 2, 20) + VerticalAccent
+
+            if Widget.FixedSize then
+                if Widget.FixedSize.X.Scale ~= 0 or Widget.FixedSize.Y.Scale ~= 0 then
+                    return
+                end
+                Width = Widget.FixedSize.X.Offset
+                Height = Widget.FixedSize.Y.Offset
+            end
+
+            Widget.Outer.Size = UDim2.fromOffset(math.max(Width, 1), math.max(Height, 1))
+            local PadLeft = Widget.PaddingX + ((Widget.AccentSide == 'Left') and (Widget.AccentThickness or 0) or 0)
+            LayoutOverlayRow(Widget, PadLeft, Gap, false)
+            ApplyPosition(Widget)
+            if Widget.ClampToScreen ~= false and Widget.Outer.Visible then
+                ClampOverlay(Widget)
+            end
+        end
+        Widget.Resize = Resize
+
+        FinishOverlay(Widget, Config)
+        return Widget
+    end
+
+    function Library:CreateFloatingLabel(Config)
+        return BuildOverlayLabel(Config, true)
+    end
+
+    function Library:CreateStaticLabel(Config)
+        return BuildOverlayLabel(Config, false)
+    end
+
+    function Library:CreateOnScreenButton(Config)
+        Config = Config or {}
+        if Library.Unloaded then
+            return
+        end
+
+        local Widget = NewOverlayWidget(Config, 'Button', 'MainColor')
+        Widget.Visible = Config.Visible ~= false
+        Widget.ClickCallback = Config.OnClick or Config.Action
+        Widget.HoldCallback = Config.OnHold
+        Widget.ToggleCallback = Config.OnToggle
+        Widget.OnShown = Config.OnShow
+        Widget.OnHidden = Config.OnHide
+        Widget.Moved = Config.OnMove
+        Widget.TextValue = tostring(Config.Text or '')
+        Widget.PaddingX = tonumber(Config.PaddingX or Config.Padding) or 12
+        Widget.PaddingY = tonumber(Config.PaddingY or Config.Padding) or 5
+        Widget.MinHeight = tonumber(Config.MinHeight) or 26
+        Widget.IconColor = Config.IconColor
+        Widget.CornerRadius = ToOverlayCorner(Config.CornerRadius, Library.CornerRadius or UDim.new(0, 3))
+        Widget.Corner.CornerRadius = Widget.CornerRadius
+        Widget.Draggable = Config.Draggable ~= false
+        Widget.Locked = Config.Locked == true
+        Widget.Clickable = true
+        Widget.ClickMode = Config.ClickMode or 'Once'
+        Widget.HoldTime = tonumber(Config.HoldTime) or 0.4
+        Widget.ToggleMode = Config.ToggleMode == true
+        Widget.Active = Config.Active == true or not Widget.ToggleMode
+
+        if not Widget.ClickCallback then
+            local TargetWindow = Config.Window or Config.ToggleWindow
+            if TargetWindow == true or TargetWindow == 'Main' then
+                Widget.ClickCallback = function()
+                    Library:Toggle()
+                end
+            elseif type(TargetWindow) == 'table' and type(TargetWindow.Toggle) == 'function' then
+                Widget.ClickCallback = function()
+                    TargetWindow:Toggle()
+                end
+            end
+        end
+
+        if Config.Accent == false or Config.ShowAccent == false then
+            Widget.AccentSide = 'None'
+        else
+            Widget.AccentSide = Config.AccentSide or 'Top'
+            Widget.AccentThickness = tonumber(Config.AccentThickness) or 2
+            CreateOverlayAccentBar(Widget, Widget.AccentSide)
+        end
+
+        if Config.Icon then
+            Widget:SetIcon(Config.Icon, Config.IconFallback)
+        end
+
+        local Label = CreateOverlayText(Widget, 'Label', Enum.TextXAlignment.Center)
+        Label.Text = Widget.TextValue
+        Label.TextSize = tonumber(Config.TextSize) or Library.FontSize
+        Widget.TextObject = Label
+        table.insert(Widget.RowItems, { Object = Label; Text = true })
+
+        local function Resize()
+            if Widget.Destroyed then
+                return
+            end
+
+            local Gap = 4
+            local TotalWidth, MaxHeight = MeasureOverlayRow(Widget, Gap)
+            local Width = TotalWidth + Widget.PaddingX * 2
+            local Height = math.max(MaxHeight + Widget.PaddingY * 2, Widget.MinHeight or 0)
+
+            if Widget.FixedSize then
+                if Widget.FixedSize.X.Scale ~= 0 or Widget.FixedSize.Y.Scale ~= 0 then
+                    return
+                end
+                Width = Widget.FixedSize.X.Offset
+                Height = Widget.FixedSize.Y.Offset
+            end
+
+            Widget.Outer.Size = UDim2.fromOffset(math.max(Width, 1), math.max(Height, 1))
+            LayoutOverlayRow(Widget, Widget.PaddingX, Gap, true)
+            ApplyPosition(Widget)
+            if Widget.ClampToScreen ~= false and Widget.Outer.Visible then
+                ClampOverlay(Widget)
+            end
+        end
+        Widget.Resize = Resize
+
+        FinishOverlay(Widget, Config)
+        return Widget
+    end
+
+    function Library:GetOverlay(Id)
+        for Widget in next, Library.Overlays do
+            if Widget.Id == Id then
+                return Widget
+            end
+        end
+    end
+
+    function Library:GetOverlays()
+        return Library.Overlays
+    end
+
+    Library:TrackedConnect(InputService.InputChanged, function(Input)
+        local Drag = ActiveOverlayDrag
+        if not Drag then
+            return
+        end
+        if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input ~= Drag.Input then
+            return
+        end
+
+        local Delta = Input.Position - Drag.StartPointer
+        if Delta.Magnitude > 3 then
+            Drag.Moved = true
+        end
+        if not Drag.Moved then
+            return
+        end
+
+        local Widget = Drag.Widget
+        if Widget.Destroyed then
+            ActiveOverlayDrag = nil
+            return
+        end
+
+        Widget.Follow = false
+        local Base = Drag.StartOuterPosition
+        Widget.BasePosition = UDim2.new(Base.X.Scale, Base.X.Offset + Delta.X, Base.Y.Scale, Base.Y.Offset + Delta.Y)
+        ApplyPosition(Widget)
+    end)
+
+    Library:TrackedConnect(InputService.InputEnded, function(Input)
+        local Drag = ActiveOverlayDrag
+        if not Drag then
+            return
+        end
+        if Input ~= Drag.Input and Input.UserInputType ~= Drag.Input.UserInputType then
+            return
+        end
+        ActiveOverlayDrag = nil
+    end)
+
+    Library:GiveSignal(RenderStepped:Connect(function()
+        for Widget in next, Library.Overlays do
+            if not Widget.Destroyed and Widget.Outer and Widget.Outer.Parent and Widget.Outer.Visible then
+                ApplyPosition(Widget)
+                if Widget.ClampToScreen ~= false then
+                    ClampOverlay(Widget)
+                end
+            end
+        end
+    end))
 end
 
 do

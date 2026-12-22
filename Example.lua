@@ -304,6 +304,98 @@ LeftGroupBox:AddButton({
 	Tooltip = "Shows or hides the floating mini window",
 })
 
+-- Indicators and labels
+-- These widgets sit on the screen. Show, hide, move, and restyle them from any script.
+
+-- A static indicator pinned to the top right corner. It stays forever.
+local ReadyIndicator = Library:CreateIndicator({
+	Shape = "Pill",
+	Text = "Ready",
+	Anchor = "TopRight",
+	Offset = Vector2.new(-12, 12),
+	Duration = 0, -- 0 or nil means it stays on screen forever
+	Enter = "SlideDown",
+	Exit = "SlideUp",
+})
+
+-- A floating indicator. Drag it anywhere on the screen.
+local FloatingIndicator = Library:CreateFloatingIndicator({
+	Shape = "Pill",
+	Text = "Floating indicator",
+	Position = UDim2.fromOffset(720, 120),
+	Icon = "move",
+	OnClick = function(Indicator)
+		Indicator:SetText("Clicked!")
+	end,
+})
+
+-- A static label pinned to the bottom left corner.
+local StaticLabel = Library:CreateStaticLabel({
+	Text = "Static label",
+	Anchor = "BottomLeft",
+	Offset = Vector2.new(12, -12),
+	Accent = false,
+})
+
+-- A floating label. Drag it anywhere. Title and Value are optional.
+local FloatingLabel = Library:CreateFloatingLabel({
+	Title = "FPS",
+	Text = "60",
+	Value = "stable",
+	Position = UDim2.fromOffset(720, 160),
+	AccentSide = "Left",
+})
+
+-- Custom buttons can be added to a label. They run a callback when tapped.
+FloatingLabel:AddButton({
+	Text = "Reset",
+	Func = function()
+		FloatingLabel:SetText("60")
+		FloatingLabel:SetValue("stable")
+	end,
+})
+
+-- An indicator that shows for 2 seconds. Use Show(Text) to bring it back.
+local SavedIndicator = Library:CreateIndicator({
+	Shape = "Pill",
+	Text = "Saved!",
+	Anchor = "Bottom",
+	Offset = Vector2.new(0, -14),
+	Duration = 2,
+	Enter = "SlideUp",
+	Exit = "SlideDown",
+	Visible = false,
+})
+
+-- An on-screen button that opens the mini window.
+local ScreenButton = Library:CreateOnScreenButton({
+	Text = "Mini window",
+	Icon = "window",
+	Position = UDim2.fromOffset(720, 210),
+	OnClick = function()
+		MiniWindow:Toggle()
+	end,
+})
+
+-- An on-screen button with an on and off state.
+local ToggleButton = Library:CreateOnScreenButton({
+	Text = "Auto",
+	Position = UDim2.fromOffset(720, 248),
+	ToggleMode = true,
+	Active = false,
+	OnToggle = function(Active)
+		print("[cb] On-screen button toggled:", Active)
+	end,
+})
+
+LeftGroupBox:AddButton({
+	Text = "Show timed indicator",
+	Func = function()
+		SavedIndicator:Show("Saved!")
+	end,
+	Tooltip = "Shows a pill indicator that hides after 2 seconds",
+})
+
 --[[
 	NOTE: You can chain the button methods!
 	EXAMPLE:
