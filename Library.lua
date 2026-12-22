@@ -1947,6 +1947,10 @@ local GradientableProperties = {
     ImageColor3 = true;
 }
 
+local GradientableStrokeProperties = {
+    Color = true;
+}
+
 function Library:UpdateColorsUsingRegistry()
     Library.ThemeGradients = Library.ThemeGradients or {}
     Library.ThemeGradientObjects = Library.ThemeGradientObjects or {}
@@ -1956,7 +1960,8 @@ function Library:UpdateColorsUsingRegistry()
             local Target = Object.Instance
             if type(ColorIdx) == 'string' then
                 local Sequence = Library.ThemeGradients[ColorIdx]
-                if Sequence and GradientableProperties[Property] and Target and Target:IsA('GuiObject') then
+                local CanGradient = Target and ((GradientableProperties[Property] and Target:IsA('GuiObject')) or (GradientableStrokeProperties[Property] and Target:IsA('UIStroke')))
+                if Sequence and CanGradient then
                     local Entry = Library.ThemeGradientObjects[Target]
                     local Gradient = Entry and Entry.Gradient
                     if not Gradient or not Gradient.Parent then
@@ -12700,34 +12705,23 @@ do
         Parent = WatermarkInner;
     });
     Library:AddToRegistry(WatermarkInner, {
-        BackgroundColor3 = 'MainColor';
+        BackgroundColor3 = function()
+            return Library.MainColor;
+        end
     });
     Library:AddToRegistry(WatermarkStroke, {
         Color = 'AccentColor';
     });
     local InnerFrame = Library:Create('Frame', {
-        BackgroundColor3 = Color3.new(1, 1, 1);
+        BackgroundColor3 = Library.MainColor;
         BorderSizePixel = 0;
         Position = UDim2.new(0, 1, 0, 1);
         Size = UDim2.new(1, -2, 1, -2);
         ZIndex = 202;
         Parent = WatermarkInner;
     });
-    local Gradient = Library:Create('UIGradient', {
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Library:GetDarkerColor(Library.MainColor)),
-            ColorSequenceKeypoint.new(1, Library.MainColor),
-        });
-        Rotation = -90;
-        Parent = InnerFrame;
-    });
-    Library:AddToRegistry(Gradient, {
-        Color = function()
-            return ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Library:GetDarkerColor(Library.MainColor)),
-                ColorSequenceKeypoint.new(1, Library.MainColor),
-            });
-        end
+    Library:AddToRegistry(InnerFrame, {
+        BackgroundColor3 = 'MainColor';
     });
     local WatermarkLabel = Library:CreateLabel({
         Position = UDim2.new(0, 5, 0, 0);
