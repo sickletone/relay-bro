@@ -22,6 +22,10 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Every window has SetTitle, SetSize, SetPosition, SetResizable, SetDraggable, SetLocked, SetPinned, SetTransparency and SetCornerRadius.
 -- Panels, sections, mini windows and floating windows have SetTitle, SetIcon, SetIconColor, RemoveIcon, SetAccent, SetCornerRadius, SetSize, SetPosition, SetCollapsed and SetTransparency.
 -- Modals have SetTitle, SetMessage, SetWidth, SetAccent, SetIcon, SetIconColor, RemoveIcon and SetCornerRadius.
+-- Window tab layouts: TabLayout = "Left", "Center", "Right", "Below", "LeftSidebar" or "RightSidebar" (Default Left).
+-- TabSidebarWidth sets the sidebar width in pixels (Default 110). TabStyle and TabPosition are aliases for TabLayout.
+-- Window:SetTabLayout(Style), SetTabStyle(Style), GetTabLayout(), SetTabSidebarWidth(Width), GetTabSidebarWidth().
+-- Window.TabBar, TabBarInner, TabArea, TabListLayout and TabContainer expose the tab bar frames for custom styling.
 --
 -- Every component has universal methods for script developers:
 -- Visible: SetVisible(Bool), Show(), Hide(), ToggleVisible()
@@ -126,7 +130,9 @@ local Window = Library:CreateWindow({
 	UnlockMouseWhileOpen = true,
 	NotifySide = "Left",
 	TabPadding = 8,
-	MenuFadeTime = 0.2
+	MenuFadeTime = 0.2,
+	-- TabLayout = "LeftSidebar", -- Left, Center, Right, Below, LeftSidebar, RightSidebar
+	-- TabSidebarWidth = 110, -- Width in pixels for sidebar layouts
 })
 
 -- CALLBACK NOTE:

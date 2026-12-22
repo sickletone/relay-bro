@@ -235,8 +235,12 @@ function Library:SetFontSize(Size)
 
     for _, Entry in next, Library.TabButtonList do
         if Entry.Button and Entry.Button.Parent then
-            local Width = Library:GetTextBounds(Entry.Name, Library.Font, Size + 2)
-            Entry.Button.Size = UDim2.new(0, Width + 8 + 4, 1, 0)
+            if Entry.Tab and Entry.Tab.ResizeButton then
+                Entry.Tab.ResizeButton()
+            else
+                local Width = Library:GetTextBounds(Entry.Name, Library.Font, Size + 2)
+                Entry.Button.Size = UDim2.new(0, Width + 8 + 4, 1, 0)
+            end
         end
     end
 end
@@ -319,8 +323,12 @@ function Library:SetFont(Font)
 
     for _, Entry in next, Library.TabButtonList do
         if Entry.Button and Entry.Button.Parent then
-            local Width = Library:GetTextBounds(Entry.Name, NewFont, Library.FontSize + 2)
-            Entry.Button.Size = UDim2.new(0, Width + 8 + 4, 1, 0)
+            if Entry.Tab and Entry.Tab.ResizeButton then
+                Entry.Tab.ResizeButton()
+            else
+                local Width = Library:GetTextBounds(Entry.Name, NewFont, Library.FontSize + 2)
+                Entry.Button.Size = UDim2.new(0, Width + 8 + 4, 1, 0)
+            end
         end
     end
 
@@ -1224,13 +1232,21 @@ function Library:MakeWheelScrollable(Frame)
             return
         end
 
-        local Max = math.max(Frame.AbsoluteCanvasSize.X - Frame.AbsoluteSize.X, 0)
-        if Max <= 0 then
-            return
+        if Frame.ScrollingDirection == Enum.ScrollingDirection.Y then
+            local MaxY = math.max(Frame.AbsoluteCanvasSize.Y - Frame.AbsoluteSize.Y, 0)
+            if MaxY <= 0 then
+                return
+            end
+            local Y = math.clamp(Frame.CanvasPosition.Y - Input.Position.Y * 24, 0, MaxY)
+            Frame.CanvasPosition = Vector2.new(Frame.CanvasPosition.X, Y)
+        else
+            local Max = math.max(Frame.AbsoluteCanvasSize.X - Frame.AbsoluteSize.X, 0)
+            if Max <= 0 then
+                return
+            end
+            local X = math.clamp(Frame.CanvasPosition.X - Input.Position.Y * 24, 0, Max)
+            Frame.CanvasPosition = Vector2.new(X, Frame.CanvasPosition.Y)
         end
-
-        local X = math.clamp(Frame.CanvasPosition.X - Input.Position.Y * 24, 0, Max)
-        Frame.CanvasPosition = Vector2.new(X, Frame.CanvasPosition.Y)
     end)
 end
 
@@ -14510,6 +14526,27 @@ function Library:SetWindowSize(Width, Height)
     }
 end
 
+local function NormalizeTabLayout(Layout)
+    if type(Layout) ~= 'string' then
+        return nil
+    end
+    local Key = Layout:gsub('[%s_%-]', ''):lower()
+    if Key == 'left' or Key == 'topleft' or Key == 'top' then
+        return 'Left'
+    elseif Key == 'center' or Key == 'centre' or Key == 'middle' or Key == 'topcenter' or Key == 'topcentre' then
+        return 'Center'
+    elseif Key == 'right' or Key == 'topright' then
+        return 'Right'
+    elseif Key == 'below' or Key == 'bottom' or Key == 'bottomleft' then
+        return 'Below'
+    elseif Key == 'leftsidebar' or Key == 'sidebarleft' or Key == 'leftside' or Key == 'sidebar' then
+        return 'LeftSidebar'
+    elseif Key == 'rightsidebar' or Key == 'sidebarright' or Key == 'rightside' then
+        return 'RightSidebar'
+    end
+    return nil
+end
+
 function Library:CreateWindow(...)
     if Library.Unloaded then
         return
@@ -14529,6 +14566,8 @@ function Library:CreateWindow(...)
     if type(Config.ShowCustomCursor) == 'boolean' then Library.ShowCustomCursor = Config.ShowCustomCursor end
     if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 0 end
     if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.2 end
+    local TabLayout = NormalizeTabLayout(Config.TabLayout or Config.TabStyle or Config.TabPosition) or 'Left'
+    local TabSidebarWidth = math.clamp(tonumber(Config.TabSidebarWidth) or 110, 64, 260)
 
     if typeof(Config.Size) ~= 'UDim2' and Library.WindowSize and Library.WindowSize.Width and Library.WindowSize.Height then
         Config.Size = UDim2.fromOffset(Library.WindowSize.Width, Library.WindowSize.Height)
@@ -14723,8 +14762,16 @@ function Library:CreateWindow(...)
         SortOrder = Enum.SortOrder.LayoutOrder;
         Parent = TabArea;
     });
+    local ApplyTabOverflow
     TabListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-        TabBarInner.CanvasSize = UDim2.fromOffset(TabListLayout.AbsoluteContentSize.X + 8, 0)
+        if ApplyTabOverflow then
+            ApplyTabOverflow()
+        end
+    end)
+    TabBarInner:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
+        if ApplyTabOverflow then
+            ApplyTabOverflow()
+        end
     end)
     local MainSectionOuter = Library:Create('Frame', {
         BackgroundColor3 = Library.BackgroundColor;
@@ -14763,6 +14810,147 @@ function Library:CreateWindow(...)
         BorderColor3 = 'OutlineColor';
     });
     Outer.ClipsDescendants = true;
+
+    Window.TabBar = TabBarOuter
+    Window.TabBarInner = TabBarInner
+    Window.TabArea = TabArea
+    Window.TabListLayout = TabListLayout
+    Window.TabContainer = TabContainer
+    Window.MainSection = MainSectionOuter
+    Window.MainSectionInner = MainSectionInner
+    Window.TabLayout = TabLayout
+    Window.TabSidebarWidth = TabSidebarWidth
+
+    local function IsSidebarLayout()
+        return TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar'
+    end
+
+    ApplyTabOverflow = function()
+        if IsSidebarLayout() then
+            TabListLayout.FillDirection = Enum.FillDirection.Vertical
+            TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+            TabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+            TabArea.Position = UDim2.fromOffset(3, 3)
+            TabArea.Size = UDim2.new(1, -6, 1, -6)
+            TabBarInner.CanvasSize = UDim2.fromOffset(0, TabListLayout.AbsoluteContentSize.Y + 8)
+            return
+        end
+
+        TabListLayout.FillDirection = Enum.FillDirection.Horizontal
+        TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+        TabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+        local ContentWidth = TabListLayout.AbsoluteContentSize.X
+        local ViewWidth = TabBarInner.AbsoluteSize.X
+        if not ViewWidth or ViewWidth <= 0 then
+            ViewWidth = Outer.Size.X.Offset - 16
+        end
+        local Available = math.max(ViewWidth - 8, 0)
+        local Offset = 0
+        if ContentWidth < Available then
+            if TabLayout == 'Center' then
+                Offset = (Available - ContentWidth) / 2
+            elseif TabLayout == 'Right' then
+                Offset = Available - ContentWidth
+            end
+        end
+        local AreaWidth = math.max(Available, ContentWidth)
+        TabArea.Position = UDim2.new(0, 4 + Offset, 0, 4)
+        TabArea.Size = UDim2.new(0, AreaWidth, 1, -10)
+        TabBarInner.CanvasSize = UDim2.fromOffset(ContentWidth + 8, 0)
+    end
+
+    local function ApplyTabLayout()
+        local Sidebar = IsSidebarLayout()
+        if TabLayout == 'LeftSidebar' then
+            TabBarOuter.Position = UDim2.new(0, 8, 0, 29)
+            TabBarOuter.Size = UDim2.new(0, TabSidebarWidth, 1, -37)
+            MainSectionOuter.Position = UDim2.new(0, 8 + TabSidebarWidth + 4, 0, 29)
+            MainSectionOuter.Size = UDim2.new(1, -(TabSidebarWidth + 20), 1, -37)
+        elseif TabLayout == 'RightSidebar' then
+            TabBarOuter.Position = UDim2.new(1, -(8 + TabSidebarWidth), 0, 29)
+            TabBarOuter.Size = UDim2.new(0, TabSidebarWidth, 1, -37)
+            MainSectionOuter.Position = UDim2.new(0, 8, 0, 29)
+            MainSectionOuter.Size = UDim2.new(1, -(TabSidebarWidth + 20), 1, -37)
+        elseif TabLayout == 'Below' then
+            TabBarOuter.Position = UDim2.new(0, 8, 1, -37)
+            TabBarOuter.Size = UDim2.new(1, -16, 0, 29)
+            MainSectionOuter.Position = UDim2.new(0, 8, 0, 29)
+            MainSectionOuter.Size = UDim2.new(1, -16, 1, -70)
+        else
+            TabBarOuter.Position = UDim2.new(0, 8, 0, 25)
+            TabBarOuter.Size = UDim2.new(1, -16, 0, 29)
+            MainSectionOuter.Position = UDim2.new(0, 8, 0, 58)
+            MainSectionOuter.Size = UDim2.new(1, -16, 1, -66)
+        end
+
+        if Sidebar then
+            TabBarInner.ScrollingDirection = Enum.ScrollingDirection.Y
+            TabBarInner.CanvasPosition = Vector2.new(0, TabBarInner.CanvasPosition.Y)
+        else
+            TabBarInner.ScrollingDirection = Enum.ScrollingDirection.X
+            TabBarInner.CanvasPosition = Vector2.new(TabBarInner.CanvasPosition.X, 0)
+        end
+        TabListLayout.Padding = UDim.new(0, Config.TabPadding or 0)
+
+        for _, Tab in next, Window.Tabs do
+            if Tab.ResizeButton then
+                Tab.ResizeButton()
+            end
+            local Indicator = Tab.Indicator
+            if Indicator then
+                if Sidebar then
+                    if TabLayout == 'RightSidebar' then
+                        Indicator.Position = UDim2.new(1, -2, 0, 0)
+                    else
+                        Indicator.Position = UDim2.new(0, 0, 0, 0)
+                    end
+                    Indicator.Size = UDim2.new(0, 2, 1, 0)
+                elseif TabLayout == 'Below' then
+                    Indicator.Position = UDim2.new(0, 0, 1, -2)
+                    Indicator.Size = UDim2.new(1, 0, 0, 2)
+                else
+                    Indicator.Position = UDim2.new(0, 0, 0, 0)
+                    Indicator.Size = UDim2.new(1, 0, 0, 2)
+                end
+            end
+        end
+        ApplyTabOverflow()
+    end
+
+    function Window:SetTabLayout(Style)
+        local NewLayout = NormalizeTabLayout(Style)
+        if not NewLayout then
+            return Window
+        end
+        TabLayout = NewLayout
+        Window.TabLayout = NewLayout
+        ApplyTabLayout()
+        return Window
+    end
+
+    function Window:SetTabStyle(Style)
+        return Window:SetTabLayout(Style)
+    end
+
+    function Window:GetTabLayout()
+        return TabLayout
+    end
+
+    function Window:SetTabSidebarWidth(Width)
+        local NewWidth = tonumber(Width)
+        if not NewWidth then
+            return Window
+        end
+        TabSidebarWidth = math.clamp(NewWidth, 64, 260)
+        Window.TabSidebarWidth = TabSidebarWidth
+        ApplyTabLayout()
+        return Window
+    end
+
+    function Window:GetTabSidebarWidth()
+        return TabSidebarWidth
+    end
+
     function Window:SetWindowTitle(Title)
         WindowLabel.Text = Title;
     end;
@@ -14803,9 +14991,17 @@ function Library:CreateWindow(...)
         });
         local function ResizeTabButton(HasIcon)
             local Width = Library:GetTextBounds(Name, Library.Font, Library.FontSize + 2) + 12 + (HasIcon and 16 or 0)
-            TabButton.Size = UDim2.new(0, Width, 1, 0)
+            if TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar' then
+                TabButton.Size = UDim2.new(1, 0, 0, 28)
+            else
+                TabButton.Size = UDim2.new(0, Width, 1, 0)
+            end
+            Tab.ButtonWidth = Width
             if TabListLayout and TabListLayout.ApplyLayout then
                 TabListLayout:ApplyLayout()
+            end
+            if ApplyTabOverflow then
+                ApplyTabOverflow()
             end
         end
         Tab.Button = TabButton
@@ -14831,6 +15027,10 @@ function Library:CreateWindow(...)
             Parent = TabButton;
         });
         Library:AddToRegistry(TabIndicator, { BackgroundColor3 = 'AccentColor' });
+        Tab.Indicator = TabIndicator
+        Tab.ResizeButton = function()
+            ResizeTabButton(Tab.IconObject ~= nil)
+        end
 
         local Blocker = Library:Create('Frame', {
             BackgroundTransparency = 1;
@@ -14948,7 +15148,13 @@ function Library:CreateWindow(...)
         end;
         function Tab:SetLayoutOrder(Position)
             TabButton.LayoutOrder = Position;
-            TabListLayout:ApplyLayout();
+            if TabListLayout and TabListLayout.ApplyLayout then
+                TabListLayout:ApplyLayout();
+            end
+            if ApplyTabOverflow then
+                ApplyTabOverflow();
+            end
+            return Tab;
         end;
         local BaseSides = { LeftSide, RightSide, MiddleSide }
 
@@ -15643,7 +15849,7 @@ function Library:CreateWindow(...)
             Tab:ShowTab();
         end);
 
-        table.insert(Library.TabButtonList, { Button = TabButton; Name = Name; })
+        table.insert(Library.TabButtonList, { Button = TabButton; Name = Name; Tab = Tab; })
         Library:AddFocusable(TabButton, {
             Activate = function()
                 Tab:ShowTab()
@@ -15653,6 +15859,7 @@ function Library:CreateWindow(...)
             Tab:ShowTab();
         end;
         Window.Tabs[Name] = Tab;
+        ApplyTabLayout();
         return Tab;
     end;
 
