@@ -60,6 +60,8 @@ local Window = Library:CreateWindow({
 local Tabs = {
 	-- Creates a new tab titled Main
 	Main = Window:AddTab("Main"),
+	-- Creates a new tab titled Components
+	Components = Window:AddTab("Components"),
 	["UI Settings"] = Window:AddTab("UI Settings"),
 }
 
@@ -291,6 +293,15 @@ local MiniWindow = Library:CreateMiniWindow({
 })
 
 MiniWindow:AddLabel("Floating mini window")
+MiniWindow:AddToggle("MiniWindowToggle", {
+	Text = "Mini window toggle",
+	Default = true,
+})
+MiniWindow:AddSegmented("MiniWindowMode", {
+	Text = "Mode",
+	Values = { "Fast", "Safe" },
+	Default = "Fast",
+})
 MiniWindow:AddLabel("Mini window color"):AddColorPicker("MiniWindowColor", {
 	Default = Color3.fromRGB(255, 167, 217),
 	Title = "Mini window color",
@@ -1212,6 +1223,233 @@ if Library.IsTouchDevice then
 		{ Options.MobileClickMode, "Hold" }
 	})
 end
+
+-- Components tab
+-- New components, floating sections, modal dialogs, context menus and floating windows.
+-- All of them use the same library style and theme system.
+local ComponentsTab = Tabs.Components
+local CompLeft = ComponentsTab:AddLeftGroupbox("Components")
+local CompRight = ComponentsTab:AddRightGroupbox("More components")
+
+CompLeft:AddSegmented("DemoSegmented", {
+	Text = "Segmented control",
+	Values = { "Low", "Medium", "High" },
+	Default = "Medium",
+	Callback = function(Value)
+		print("[cb] Segmented:", Value)
+	end,
+})
+
+CompLeft:AddSegmented("DemoMultiSegmented", {
+	Text = "Multi select",
+	Values = { "A", "B", "C" },
+	Default = { "A" },
+	Multi = true,
+})
+
+CompLeft:AddRadio("DemoRadio", {
+	Text = "Quality",
+	Values = { "Performance", "Balanced", "Quality" },
+	Default = "Balanced",
+})
+
+CompLeft:AddRangeSlider("DemoRange", {
+	Text = "Range slider",
+	Min = 0,
+	Max = 100,
+	Rounding = 0,
+	Default = { 25, 75 },
+	Suffix = "%",
+})
+
+CompLeft:AddProgress("DemoProgress", {
+	Text = "Progress",
+	Default = 40,
+	Min = 0,
+	Max = 100,
+})
+
+CompLeft:AddTextArea("DemoTextArea", {
+	Text = "Notes",
+	Placeholder = "Write something...",
+	Default = "",
+	Height = 60,
+})
+
+CompRight:AddKeyValue("DemoKeyValue", {
+	Text = "Key values",
+	Rows = {
+		{ Label = "Player", Value = "Tester" },
+		{ Label = "Status", Value = "Ready" },
+	},
+})
+
+CompRight:AddTable("DemoTable", {
+	Text = "Players",
+	Columns = { "Name", "Score" },
+	Rows = { { "Alice", 10 }, { "Bob", 20 } },
+	MaxHeight = 100,
+})
+
+CompRight:AddBadge("DemoBadge", {
+	Text = "Status",
+	Badge = "New",
+})
+
+CompRight:AddImage("DemoImage", {
+	Text = "Image",
+	Image = "rbxasset://textures/ui/GuiImagePlaceholder.png",
+	Height = 80,
+	Caption = "Image component",
+})
+
+-- Movable and connectable sections (floating groupbox-style panels).
+-- Drag a section by its title bar. Drag a connected section to move the whole group.
+-- Drop a section near another one to snap and connect them automatically.
+local SectionA = ComponentsTab:AddSection("Section A", {
+	Position = UDim2.fromOffset(120, 140),
+	Width = 220,
+	Visible = false,
+	Icon = "move",
+	IconFallback = "⠿",
+})
+SectionA:AddLabel("Movable section")
+SectionA:AddToggle("SectionAToggle", {
+	Text = "Section toggle",
+	Default = true,
+})
+SectionA:AddSlider("SectionASlider", {
+	Text = "Section slider",
+	Default = 50,
+	Min = 0,
+	Max = 100,
+	Rounding = 0,
+})
+
+local SectionB = Library:CreateSection({
+	Title = "Section B",
+	Position = UDim2.fromOffset(430, 140),
+	Width = 220,
+	Visible = false,
+	Icon = "settings",
+	IconFallback = "⚙",
+})
+SectionB:AddSegmented("SectionBMode", {
+	Text = "Mode",
+	Values = { "One", "Two" },
+	Default = "One",
+})
+SectionB:AddProgress("SectionBProgress", {
+	Text = "Status",
+	Default = 70,
+})
+SectionA:Connect(SectionB, { Snap = false })
+
+local SectionsButton = CompLeft:AddButton({
+	Text = "Show / hide sections",
+	Func = function()
+		if SectionA.Visible then
+			SectionA:Hide()
+			SectionB:Hide()
+		else
+			SectionA:Show()
+			SectionB:Show()
+		end
+	end,
+	Tooltip = "Toggles the floating sections",
+})
+
+CompLeft:AddButton({
+	Text = "Connect / disconnect sections",
+	Func = function()
+		if SectionA:IsConnected(SectionB) then
+			SectionA:Disconnect(SectionB)
+			Library:Notify("Sections disconnected", 2)
+		else
+			SectionA:Connect(SectionB)
+			Library:Notify("Sections connected", 2)
+		end
+	end,
+})
+
+local FloatingWindowDemo = Library:CreateFloatingWindow({
+	Title = "Floating window",
+	Position = UDim2.fromOffset(140, 170),
+	Width = 240,
+	Visible = false,
+	Builder = function(Panel)
+		Panel:AddLabel("Floating window content")
+		Panel:AddToggle("FloatingDemoToggle", {
+			Text = "Floating toggle",
+			Default = false,
+		})
+		Panel:AddSegmented("FloatingDemoSeg", {
+			Text = "Mode",
+			Values = { "A", "B" },
+			Default = "A",
+		})
+	end,
+})
+
+CompLeft:AddButton({
+	Text = "Show / hide floating window",
+	Func = function()
+		FloatingWindowDemo:Toggle()
+	end,
+})
+
+CompLeft:AddButton({
+	Text = "Open modal",
+	Func = function()
+		Library:CreateModal({
+			Title = "Confirm action",
+			Text = "This modal dialog follows the library style and theme.",
+			ConfirmText = "Confirm",
+			CancelText = "Cancel",
+			OnConfirm = function()
+				Library:Notify("Confirmed!", 2)
+			end,
+			OnCancel = function()
+				Library:Notify("Cancelled", 2)
+			end,
+			Builder = function(Modal)
+				Modal:AddToggle("ModalDemoToggle", {
+					Text = "Modal toggle",
+					Default = true,
+				})
+				Modal:AddSlider("ModalDemoSlider", {
+					Text = "Modal slider",
+					Default = 50,
+					Min = 0,
+					Max = 100,
+					Rounding = 0,
+				})
+			end,
+		})
+	end,
+})
+
+CompLeft:AddButton({
+	Text = "Open context menu",
+	Func = function()
+		Library:CreateContextMenu({
+			Title = "Actions",
+			Position = UDim2.fromOffset(360, 240),
+			Items = {
+				{ Text = "Copy", Shortcut = "Ctrl+C", Icon = "copy", IconFallback = "⧉", Callback = function()
+					Library:Notify("Copied", 2)
+				end },
+				{ Text = "Duplicate", Callback = function()
+					Library:Notify("Duplicated", 2)
+				end },
+				{ Separator = true },
+				{ Text = "Delete", Risk = true, Callback = function()
+					Library:Notify("Deleted", 2)
+				end },
+			},
+		})
+	end,
+})
 
 -- Addons:
 -- SaveManager (Allows you to have a configuration system)
