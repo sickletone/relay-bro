@@ -14,6 +14,29 @@ Library.ShowToggleFrameInKeybinds = true -- Make toggle keybinds work inside the
 Library.ShowCustomCursor = true -- Toggles the Linoria cursor globaly (Default value = true)
 Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Left, Right) (Default value = Left)
 
+-- Style defaults. All of these can be changed at any time.
+-- Library.Outlines = true -- Set to false to remove borders and thick outline frames from every component.
+-- Library.PanelAccent = false -- Set to true to show the top accent stripe on panels, sections, modals and floating windows by default.
+-- Library:SetOutlinesEnabled(false) -- Same as setting Library.Outlines through the helper.
+-- Library:SetCustomization({ Outlines = false, PanelAccent = true, CornerRadius = 4, FontSize = 13, TextOutlines = false })
+-- Every window has SetTitle, SetSize, SetPosition, SetResizable, SetDraggable, SetLocked, SetPinned, SetTransparency and SetCornerRadius.
+-- Panels, sections, mini windows and floating windows have SetTitle, SetIcon, SetAccent, SetCornerRadius, SetSize, SetPosition, SetCollapsed and SetTransparency.
+-- Modals have SetTitle, SetMessage, SetWidth, SetAccent and SetCornerRadius.
+--
+-- Every component has universal methods for script developers:
+-- Visible: SetVisible(Bool), Show(), Hide(), ToggleVisible()
+-- Enabled: SetEnabled(Bool)
+-- Text: SetText(Text), GetText()
+-- Value: GetValue(), SetValue(Value), OnChanged(Func), Refresh()
+-- Colors: SetColor(Color3), GetColor(), SetAccentColor(Color3), SetTextColor(Color3), SetCornerRadius(Radius), SetTransparency(Value)
+-- Layout: SetPosition(X, Y), GetPosition(), SetSize(UDim2 or Height), GetSize()
+-- Events: OnHover(Func), OnLeave(Func)
+-- Theme: SetTheme({ BackgroundColor, TextColor, AccentColor, Font, FontSize })
+-- Other: SetProperty(Name, Value), GetProperty(Name), Destroy()
+--
+-- Component Info tables also accept these optional keys:
+-- Visible, Disabled, BackgroundColor, TextColor, AccentColor, Transparency, CornerRadius, Size, TextSize, Font, OnHover, OnLeave
+
 -- Icons use the Molto provider. Example: Library:SetIconProvider("lucide")
 -- Library:CreateIcon("moon", { Parent = someLabel })
 
@@ -1406,6 +1429,57 @@ CompLeft:AddButton({
 		FloatingWindowDemo:Toggle()
 	end,
 })
+
+CompLeft:AddButton({
+	Text = "Toggle outlines for every component",
+	Tooltip = "Removes or restores borders and thick outline frames",
+	Func = function()
+		Library:SetOutlinesEnabled(not Library.Outlines)
+		Library:Notify(Library.Outlines and "Outlines on" or "Outlines off", 2)
+	end,
+})
+
+CompLeft:AddButton({
+	Text = "Toggle floating window accent stripe",
+	Tooltip = "Shows or hides the top accent stripe on the floating window",
+	Func = function()
+		FloatingWindowDemo:SetAccent(FloatingWindowDemo.AccentThickness == 0)
+		Library:Notify(FloatingWindowDemo.AccentThickness > 0 and "Accent on" or "Accent off", 2)
+	end,
+})
+
+local StyleDemoButton = CompLeft:AddButton({
+	Text = "Style me with the component API",
+	Tooltip = "Calls SetColor, SetCornerRadius and SetText on this button",
+	Func = function()
+		StyleDemoButton:SetColor(Color3.fromRGB(45, 45, 60))
+		StyleDemoButton:SetCornerRadius(8)
+		StyleDemoButton:SetText("Custom styled!")
+	end,
+})
+-- Other methods you can call on any component handle, for example StyleDemoButton:
+-- StyleDemoButton:SetVisible(false)
+-- StyleDemoButton:SetEnabled(false)
+-- StyleDemoButton:SetTextColor(Color3.fromRGB(255, 255, 255))
+-- StyleDemoButton:SetTransparency(0.1)
+-- StyleDemoButton:SetTheme({ BackgroundColor = Color3.fromRGB(30, 30, 40), TextColor = Color3.fromRGB(255, 255, 255), FontSize = 14 })
+-- StyleDemoButton:OnHover(function(Component) end)
+-- StyleDemoButton:OnLeave(function(Component) end)
+-- StyleDemoButton:Destroy()
+
+local StyleDemoSlider = CompLeft:AddSlider("StyleDemoSlider", {
+	Text = "Custom accent slider",
+	Default = 50,
+	Min = 0,
+	Max = 100,
+	Rounding = 0,
+})
+-- Slider fill uses the accent target, so SetAccentColor changes the fill color.
+StyleDemoSlider:SetAccentColor(Color3.fromRGB(255, 167, 217))
+-- StyleDemoSlider:SetColor(Color3.fromRGB(28, 28, 36)) -- Changes the control background color.
+-- StyleDemoSlider:SetText("New title") -- Changes the title label.
+-- Info keys also work when creating the component:
+-- CompLeft:AddSlider("OtherSlider", { Text = "Other", Default = 25, Min = 0, Max = 100, AccentColor = Color3.fromRGB(120, 200, 255), BackgroundColor = Color3.fromRGB(25, 25, 32), CornerRadius = 5 })
 
 CompLeft:AddButton({
 	Text = "Open modal",

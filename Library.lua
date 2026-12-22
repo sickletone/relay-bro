@@ -57,6 +57,9 @@ local Library = {
     FontName = 'GothamBold',
     FontSize = 14,
 
+    Outlines = true;
+    PanelAccent = false;
+
     CornerRadius = UDim.new(0, 3),
     ScrollBarThickness = 4,
     DropdownScrollBarThickness = 14,
@@ -368,6 +371,62 @@ function Library:UpdateScrollBars()
     end
 end
 
+function Library:MarkOutlinePair(Outer, Inner)
+    if not Outer or not Inner then
+        return
+    end
+    Outer:SetAttribute('LibraryOutlineFrame', true)
+    Inner:SetAttribute('LibraryOutlineInset', true)
+    Inner:SetAttribute('LibraryOutlinePosition', Inner.Position)
+    Inner:SetAttribute('LibraryOutlineSize', Inner.Size)
+    if Library.Outlines == false then
+        Outer.BackgroundTransparency = 1
+        Inner.Position = UDim2.fromOffset(0, 0)
+        Inner.Size = UDim2.new(1, 0, 1, 0)
+    end
+end
+
+function Library:UpdateOutlines()
+    local Show = Library.Outlines ~= false
+    for _, Root in next, Library:GetStyleRoots() do
+        for _, Descendant in next, Root:GetDescendants() do
+            if Descendant:IsA('GuiObject') then
+                if not Show then
+                    if Descendant.BorderSizePixel > 0 then
+                        Descendant:SetAttribute('LibraryBorderSize', Descendant.BorderSizePixel)
+                        Descendant.BorderSizePixel = 0
+                    end
+                else
+                    local Stored = Descendant:GetAttribute('LibraryBorderSize')
+                    if Stored then
+                        Descendant.BorderSizePixel = Stored
+                        Descendant:SetAttribute('LibraryBorderSize', nil)
+                    end
+                end
+                if Descendant:GetAttribute('LibraryOutlineFrame') then
+                    Descendant.BackgroundTransparency = Show and 0 or 1
+                end
+                if Descendant:GetAttribute('LibraryOutlineInset') then
+                    local Pos = Descendant:GetAttribute('LibraryOutlinePosition')
+                    local Size = Descendant:GetAttribute('LibraryOutlineSize')
+                    if Show and typeof(Pos) == 'UDim2' and typeof(Size) == 'UDim2' then
+                        Descendant.Position = Pos
+                        Descendant.Size = Size
+                    elseif not Show then
+                        Descendant.Position = UDim2.fromOffset(0, 0)
+                        Descendant.Size = UDim2.new(1, 0, 1, 0)
+                    end
+                end
+            end
+        end
+    end
+end
+
+function Library:SetOutlinesEnabled(Enabled)
+    Library.Outlines = Enabled ~= false
+    Library:UpdateOutlines()
+end
+
 function Library:BeginConfigLoad()
     Library.LoadingConfig = true
 end
@@ -452,6 +511,14 @@ function Library:SetCustomization(Config)
         Library.TextOutlines = Config.TextOutlines
     end
 
+    if type(Config.Outlines) == 'boolean' then
+        Library.Outlines = Config.Outlines
+    end
+
+    if type(Config.PanelAccent) == 'boolean' then
+        Library.PanelAccent = Config.PanelAccent
+    end
+
     if type(Config.NotifyConfig) == 'table' then
         for Key, Value in next, Config.NotifyConfig do
             Library.NotifyConfig[Key] = Value
@@ -477,6 +544,7 @@ function Library:SetCustomization(Config)
     end
 
     Library:UpdateColorsUsingRegistry()
+    Library:UpdateOutlines()
     Library:UpdateCorners()
     Library:UpdateScrollBars()
     Library:UpdateBlur()
@@ -1247,6 +1315,11 @@ function Library:Create(Class, Properties)
         _Instance[Property] = Value;
     end;
 
+    if Library.Outlines == false and _Instance:IsA('GuiObject') and (_Instance.BorderSizePixel or 0) > 0 then
+        _Instance:SetAttribute('LibraryBorderSize', _Instance.BorderSizePixel)
+        _Instance.BorderSizePixel = 0
+    end
+
     if _Instance:IsA("TextLabel") or _Instance:IsA("TextBox") or _Instance:IsA("TextButton") then
         if Properties.Font == nil then
             _Instance.Font = Library.Font
@@ -1730,6 +1803,456 @@ end
 
 function Library:GetThemeGradient(Field)
     return Library.ThemeGradients and Library.ThemeGradients[Field]
+end
+
+function Library:SetRegistryColor(Instance, Property, Color)
+    if not Instance or typeof(Color) ~= 'Color3' then
+        return
+    end
+    local Data = Library.RegistryMap[Instance]
+    if not Data then
+        Library:AddToRegistry(Instance, {})
+        Data = Library.RegistryMap[Instance]
+    end
+    if not Data then
+        return
+    end
+    Data.Properties[Property] = function()
+        return Color
+    end
+    Instance[Property] = Color
+end
+
+function Library:AddComponentAPI(Component, Config)
+    Config = Config or {}
+    local Root = Config.Frame or Config.Root or Component.Frame or Component.Outer
+    local Label = Config.Label or Component.Label or Component.TextLabel or Component.DisplayLabel
+    local Extra = Config.ExtraFrames or {}
+    Component.Frame = Component.Frame or Root
+    if Label and not Component.Label then
+        Component.Label = Label
+    end
+    if Config.Groupbox then
+        Component.Groupbox = Component.Groupbox or Config.Groupbox
+    end
+    Component.Properties = Component.Properties or {}
+    Component.Enabled = Component.Enabled ~= false
+    Component.Visible = Component.Visible ~= false
+    Component.Destroyed = Component.Destroyed or false
+    if Config.Text ~= nil and Component.Text == nil then
+        Component.Text = Config.Text
+    end
+
+    local function Resize()
+        if Component.Groupbox and Component.Groupbox.Resize then
+            Component.Groupbox:Resize()
+        end
+    end
+
+    local function ApplyEnabled()
+        local Enabled = Component.Enabled ~= false
+        if Root then
+            pcall(function() Root.Active = Enabled end)
+        end
+        if Label then
+            pcall(function() Label.TextTransparency = Enabled and 0 or 0.5 end)
+        end
+        if Config.EnabledHandler then
+            Library:SafeCallback(Config.EnabledHandler, Component, Enabled)
+        end
+    end
+
+    if not Component.SetVisible then
+        function Component:SetVisible(Visible)
+            Visible = Visible ~= false
+            self.Visible = Visible
+            if Root then
+                Root.Visible = Visible
+            end
+            for _, Frame in next, Extra do
+                if Frame then
+                    pcall(function() Frame.Visible = Visible end)
+                end
+            end
+            if Config.OnVisibility then
+                Library:SafeCallback(Config.OnVisibility, self, Visible)
+            end
+            Resize()
+            return self
+        end
+    end
+    if not Component.Show then
+        function Component:Show()
+            return self:SetVisible(true)
+        end
+    end
+    if not Component.Hide then
+        function Component:Hide()
+            return self:SetVisible(false)
+        end
+    end
+    if not Component.ToggleVisible then
+        function Component:ToggleVisible()
+            return self:SetVisible(not self.Visible)
+        end
+    end
+    if not Component.SetEnabled then
+        function Component:SetEnabled(Enabled)
+            self.Enabled = Enabled ~= false
+            self.Disabled = not self.Enabled
+            ApplyEnabled()
+            return self
+        end
+    end
+    if not Component.SetText then
+        function Component:SetText(Text)
+            Text = tostring(Text)
+            self.Text = Text
+            if Config.SetText then
+                Library:SafeCallback(Config.SetText, self, Text)
+            elseif Label then
+                Label.Text = Text
+            end
+            return self
+        end
+    end
+    if not Component.GetText then
+        function Component:GetText()
+            if self.Text ~= nil then
+                return self.Text
+            end
+            if Label then
+                return Label.Text
+            end
+            return ''
+        end
+    end
+    if not Component.GetValue then
+        function Component:GetValue()
+            return self.Value
+        end
+    end
+    if not Component.SetValue then
+        function Component:SetValue(Value)
+            self.Value = Value
+            if self.Refresh then
+                self:Refresh()
+            end
+            Library:SafeCallback(self.Callback, Value)
+            Library:SafeCallback(self.Changed, Value)
+            return self
+        end
+    end
+    if not Component.OnChanged then
+        function Component:OnChanged(Func)
+            self.Changed = Func
+            if type(Func) == 'function' then
+                Func(self.Value)
+            end
+            return self
+        end
+    end
+    if not Component.Refresh then
+        function Component:Refresh()
+            if Config.Refresh then
+                Library:SafeCallback(Config.Refresh, self)
+            end
+            if type(self.Display) == 'function' then
+                pcall(self.Display, self)
+            elseif type(self.Update) == 'function' then
+                pcall(self.Update, self)
+            end
+            return self
+        end
+    end
+    if not Component.SetColor then
+        function Component:SetColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.MainColor = Color
+            if Config.SetColor then
+                Library:SafeCallback(Config.SetColor, self, Color)
+            else
+                local Target = Config.ColorTarget or Root
+                if Target then
+                    Library:SetRegistryColor(Target, 'BackgroundColor3', Color)
+                end
+            end
+            return self
+        end
+    end
+    if not Component.GetColor then
+        function Component:GetColor()
+            local Target = Config.ColorTarget or Root
+            return self.MainColor or (Target and Target.BackgroundColor3)
+        end
+    end
+    if not Component.SetAccentColor then
+        function Component:SetAccentColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.AccentColor = Color
+            if Config.SetAccentColor then
+                Library:SafeCallback(Config.SetAccentColor, self, Color)
+            elseif Config.AccentTarget then
+                Library:SetRegistryColor(Config.AccentTarget, 'BackgroundColor3', Color)
+            end
+            return self
+        end
+    end
+    if not Component.SetTextColor then
+        function Component:SetTextColor(Color)
+            if typeof(Color) ~= 'Color3' then
+                return self
+            end
+            self.TextColor = Color
+            if Config.SetTextColor then
+                Library:SafeCallback(Config.SetTextColor, self, Color)
+            elseif Label then
+                Library:SetRegistryColor(Label, 'TextColor3', Color)
+            end
+            return self
+        end
+    end
+    if not Component.SetCornerRadius then
+        function Component:SetCornerRadius(Radius)
+            self.CornerRadius = Radius
+            local Target = Config.CornerTarget or Config.ColorTarget or Root
+            if Target then
+                Library:SetCorner(Target, Radius)
+            end
+            if Config.SetCornerRadius then
+                Library:SafeCallback(Config.SetCornerRadius, self, Radius)
+            end
+            return self
+        end
+    end
+    if not Component.SetTransparency then
+        function Component:SetTransparency(Value)
+            Value = math.clamp(tonumber(Value) or 0, 0, 1)
+            self.Transparency = Value
+            local Target = Config.TransparencyTarget or Config.ColorTarget or Root
+            if Target then
+                pcall(function() Target.BackgroundTransparency = Value end)
+            end
+            if Config.SetTransparency then
+                Library:SafeCallback(Config.SetTransparency, self, Value)
+            end
+            return self
+        end
+    end
+    if not Component.SetPosition then
+        function Component:SetPosition(X, Y)
+            if not Root then
+                return self
+            end
+            if typeof(X) == 'UDim2' then
+                Root.Position = X
+            elseif tonumber(X) and tonumber(Y) then
+                Root.Position = UDim2.fromOffset(tonumber(X), tonumber(Y))
+            end
+            return self
+        end
+    end
+    if not Component.GetPosition then
+        function Component:GetPosition()
+            if Root then
+                return Root.Position.X.Offset, Root.Position.Y.Offset
+            end
+            return 0, 0
+        end
+    end
+    if not Component.SetSize then
+        function Component:SetSize(Size)
+            if not Root then
+                return self
+            end
+            if typeof(Size) == 'UDim2' then
+                Root.Size = Size
+            elseif tonumber(Size) then
+                local Old = Root.Size
+                Root.Size = UDim2.new(Old.X.Scale, Old.X.Offset, 0, tonumber(Size))
+            end
+            self.Size = Root.Size
+            if Config.SetSize then
+                Library:SafeCallback(Config.SetSize, self, Size)
+            end
+            Resize()
+            return self
+        end
+    end
+    if not Component.GetSize then
+        function Component:GetSize()
+            return Root and Root.Size
+        end
+    end
+    if not Component.OnHover then
+        function Component:OnHover(Func)
+            self.HoverCallback = Func
+            if not self.HoverConnection and Root then
+                local Success, Connection = pcall(function()
+                    return Root.MouseEnter:Connect(function()
+                        if self.Enabled ~= false and self.HoverCallback then
+                            Library:SafeCallback(self.HoverCallback, self)
+                        end
+                    end)
+                end)
+                if Success then
+                    self.HoverConnection = Connection
+                end
+            end
+            return self
+        end
+    end
+    if not Component.OnLeave then
+        function Component:OnLeave(Func)
+            self.LeaveCallback = Func
+            if not self.LeaveConnection and Root then
+                local Success, Connection = pcall(function()
+                    return Root.MouseLeave:Connect(function()
+                        if self.LeaveCallback then
+                            Library:SafeCallback(self.LeaveCallback, self)
+                        end
+                    end)
+                end)
+                if Success then
+                    self.LeaveConnection = Connection
+                end
+            end
+            return self
+        end
+    end
+    if not Component.SetTheme then
+        function Component:SetTheme(Theme)
+            if type(Theme) ~= 'table' then
+                return self
+            end
+            self.Theme = Theme
+            if typeof(Theme.BackgroundColor) == 'Color3' then
+                self:SetColor(Theme.BackgroundColor)
+            elseif typeof(Theme.MainColor) == 'Color3' then
+                self:SetColor(Theme.MainColor)
+            end
+            if typeof(Theme.TextColor) == 'Color3' then
+                self:SetTextColor(Theme.TextColor)
+            elseif typeof(Theme.FontColor) == 'Color3' then
+                self:SetTextColor(Theme.FontColor)
+            end
+            if typeof(Theme.AccentColor) == 'Color3' then
+                self:SetAccentColor(Theme.AccentColor)
+            end
+            if Label then
+                if tonumber(Theme.FontSize) then
+                    Label.TextSize = tonumber(Theme.FontSize)
+                end
+                if Theme.Font ~= nil then
+                    pcall(function() Label.Font = ResolveFont(Theme.Font) end)
+                end
+            end
+            return self
+        end
+    end
+    function Component:SetProperty(Property, Value)
+        local Method = self['Set' .. tostring(Property)]
+        if type(Method) == 'function' and Method ~= self.SetProperty then
+            Method(self, Value)
+        else
+            if Root then
+                pcall(function() Root[Property] = Value end)
+            end
+            if Label then
+                pcall(function() Label[Property] = Value end)
+            end
+            self.Properties[Property] = Value
+        end
+        return self
+    end
+    function Component:GetProperty(Property)
+        if self.Properties[Property] ~= nil then
+            return self.Properties[Property]
+        end
+        local Method = self['Get' .. tostring(Property)]
+        if type(Method) == 'function' and Method ~= self.GetProperty then
+            return Method(self)
+        end
+        if Root then
+            local Success, Value = pcall(function() return Root[Property] end)
+            if Success then
+                return Value
+            end
+        end
+        return self[Property]
+    end
+    if not Component.Destroy then
+        function Component:Destroy()
+            if self.Destroyed then
+                return self
+            end
+            self.Destroyed = true
+            if Config.OnDestroy then
+                Library:SafeCallback(Config.OnDestroy, self)
+            end
+            local Frames = {}
+            if Root then
+                table.insert(Frames, Root)
+            end
+            for _, Frame in next, Extra do
+                if Frame then
+                    table.insert(Frames, Frame)
+                end
+            end
+            for _, Frame in next, Config.DestroyFrames or {} do
+                if Frame then
+                    table.insert(Frames, Frame)
+                end
+            end
+            for _, Frame in next, Frames do
+                for _, Descendant in next, Frame:GetDescendants() do
+                    Library:RemoveFromRegistry(Descendant)
+                end
+                Library:RemoveFromRegistry(Frame)
+                pcall(function() Frame:Destroy() end)
+            end
+            for Key, Value in next, Options do
+                if Value == self then
+                    Options[Key] = nil
+                end
+            end
+            for Key, Value in next, Toggles do
+                if Value == self then
+                    Toggles[Key] = nil
+                end
+            end
+            Resize()
+            return self
+        end
+    end
+
+    if Component.Enabled == false then
+        ApplyEnabled()
+    end
+
+    local Info = Config.Info
+    if type(Info) == 'table' then
+        if Info.Visible == false then Component:SetVisible(false) end
+        if Info.Disabled == true then Component:SetEnabled(false) end
+        if typeof(Info.BackgroundColor) == 'Color3' then Component:SetColor(Info.BackgroundColor) end
+        if typeof(Info.TextColor) == 'Color3' then Component:SetTextColor(Info.TextColor) end
+        if typeof(Info.AccentColor) == 'Color3' then Component:SetAccentColor(Info.AccentColor) end
+        if tonumber(Info.Transparency) then Component:SetTransparency(tonumber(Info.Transparency)) end
+        if Info.CornerRadius ~= nil then Component:SetCornerRadius(Info.CornerRadius) end
+        if typeof(Info.Size) == 'UDim2' then Component:SetSize(Info.Size) end
+        if Label then
+            if tonumber(Info.TextSize) then Label.TextSize = tonumber(Info.TextSize) end
+            if Info.Font ~= nil then pcall(function() Label.Font = ResolveFont(Info.Font) end) end
+        end
+        if type(Info.OnHover) == 'function' then Component:OnHover(Info.OnHover) end
+        if type(Info.OnLeave) == 'function' then Component:OnLeave(Info.OnLeave) end
+    end
+
+    return Component
 end;
 
 function Library:GiveSignal(Signal)
@@ -2127,6 +2650,7 @@ do
             ZIndex = 16;
             Parent = PickerFrameOuter;
         });
+        Library:MarkOutlinePair(PickerFrameOuter, PickerFrameInner)
         local PickerInputBlock = Library:Create('TextButton', {
             Name = 'PickerInputBlock';
             BackgroundTransparency = 1;
@@ -3177,7 +3701,7 @@ do
             end
         end);
         DisplayFrame.InputBegan:Connect(function(Input)
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame(Input) then
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame(Input) and ColorPicker.Enabled ~= false then
                 if PickerFrameOuter.Visible then
                     ColorPicker:Hide()
                 else
@@ -3262,6 +3786,24 @@ do
         end;
 
         ColorPicker.DisplayFrame = DisplayFrame
+        ColorPicker.Outer = PickerFrameOuter
+        ColorPicker.Label = DisplayLabel
+        Library:AddComponentAPI(ColorPicker, {
+            Frame = DisplayFrame;
+            Label = DisplayLabel;
+            ColorTarget = DisplayFrame;
+            Info = Info;
+            Text = ColorPicker.Title;
+            OnVisibility = function(Self, Visible)
+                if not Visible then
+                    Self:Hide()
+                end
+            end;
+            DestroyFrames = { PickerFrameOuter; ContextMenu.Container; PickerBlocker };
+            OnDestroy = function()
+                Library.PickerBlockers[PickerFrameOuter] = nil
+            end;
+        })
         ColorPicker:SetMode(ColorPicker.Mode)
         task.defer(UpdatePickerPosition);
 
@@ -3534,7 +4076,7 @@ do
         local CaptureEvent = nil;
 
         local function StartPicking()
-            if Picking then
+            if Picking or KeyPicker.Enabled == false then
                 return
             end
 
@@ -3706,8 +4248,16 @@ do
         end);
 
         Library:AddFocusable(PickOuter, {
-            Activate = StartPicking;
-            Secondary = CycleMode;
+            Activate = function()
+                if KeyPicker.Enabled ~= false then
+                    StartPicking()
+                end
+            end;
+            Secondary = function()
+                if KeyPicker.Enabled ~= false then
+                    CycleMode()
+                end
+            end;
         })
 
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
@@ -3715,7 +4265,7 @@ do
                 return
             end
 
-            if (not Picking) then
+            if (not Picking) and KeyPicker.Enabled ~= false then
                 if KeyPicker.Mode == 'Toggle' then
                     local Key = KeyPicker.Value;
 
@@ -3748,6 +4298,17 @@ do
                 KeyPicker:Update();
             end;
         end))
+
+        KeyPicker.Outer = PickOuter
+        KeyPicker.Inner = PickInner
+        KeyPicker.Label = DisplayLabel
+        Library:AddComponentAPI(KeyPicker, {
+            Frame = PickOuter;
+            Label = DisplayLabel;
+            ColorTarget = PickInner;
+            Info = Info;
+            DestroyFrames = { ModeSelectOuter };
+        })
 
         KeyPicker:Update();
         Options[Idx] = KeyPicker;
@@ -3961,6 +4522,14 @@ do
         Label.Visible = Info == nil or Info.Visible ~= false
         TextLabel.Visible = Label.Visible
 
+        Library:AddComponentAPI(Label, {
+            Frame = TextLabel;
+            Label = TextLabel;
+            Groupbox = Groupbox;
+            Info = Info;
+            Text = Text;
+        })
+
         if not DoesWrap then
             setmetatable(Label, BaseAddons);
         end
@@ -3976,6 +4545,7 @@ do
     end;
     function Funcs:AddButton(...)
         local Button = {};
+        local ButtonInfo = type(select(1, ...)) == 'table' and select(1, ...) or nil
         local function ProcessButtonParams(Class, Obj, ...)
             local Props = select(1, ...)
             if type(Props) == 'table' then
@@ -4099,7 +4669,7 @@ do
             Library:ConnectTap(Button.Outer, function(Input)
                 if not ValidateClick(Input) then return end
 
-                if Button.Locked then return end
+                if Button.Locked or Button.Enabled == false then return end
 
                 if Button.DoubleClick then
                     Library:RemoveFromRegistry(Button.Label)
@@ -4134,9 +4704,18 @@ do
 
         InitEvents(Button)
 
+        Library:AddComponentAPI(Button, {
+            Frame = Button.Outer;
+            Label = Button.Label;
+            Groupbox = Groupbox;
+            ColorTarget = Button.Inner;
+            Info = ButtonInfo;
+            Text = Button.Text;
+        })
+
         Library:AddFocusable(Button.Outer, {
             Activate = function()
-                if not Button.Locked then
+                if not Button.Locked and Button.Enabled ~= false then
                     Library:SafeCallback(Button.Func)
                 end
             end;
@@ -4169,6 +4748,14 @@ do
             SubButton.Outer.Position = UDim2.new(1, 3, 0, 0)
             SubButton.Outer.Size = UDim2.fromOffset(self.Outer.AbsoluteSize.X - 2, self.Outer.AbsoluteSize.Y)
             SubButton.Outer.Parent = self.Outer
+
+            Library:AddComponentAPI(SubButton, {
+                Frame = SubButton.Outer;
+                Label = SubButton.Label;
+                Groupbox = Groupbox;
+                ColorTarget = SubButton.Inner;
+                Text = SubButton.Text;
+            })
 
             function SubButton:AddTooltip(tooltip)
                 if type(tooltip) == 'string' then
@@ -4403,6 +4990,23 @@ do
             Func(Textbox.Value);
         end;
 
+        Textbox.Outer = TextBoxOuter
+        Textbox.Inner = TextBoxInner
+        Textbox.TextBox = Box
+        Library:AddComponentAPI(Textbox, {
+            Frame = TextBoxOuter;
+            ExtraFrames = { InputLabel };
+            Label = InputLabel;
+            Groupbox = Groupbox;
+            ColorTarget = TextBoxInner;
+            Info = Info;
+            Text = Info.Text;
+            EnabledHandler = function(Self, Enabled)
+                Box.TextEditable = Enabled
+                Box.Active = Enabled
+            end,
+        })
+
         Groupbox:AddBlank(5);
         Groupbox:Resize();
 
@@ -4546,11 +5150,17 @@ do
 
         function Toggle:Display()
             local On = Toggle.Value and true or false
-            ToggleInner.BackgroundColor3 = On and Library.AccentColor or Library.MainColor;
-            ToggleInner.BorderColor3 = On and Library.AccentColorDark or Library.OutlineColor;
+            local MainColor = Toggle.MainColor or Library.MainColor
+            local AccentColor = Toggle.AccentColor or Library.AccentColor
+            ToggleInner.BackgroundColor3 = On and AccentColor or MainColor;
+            ToggleInner.BorderColor3 = On and Library:GetDarkerColor(AccentColor) or Library.OutlineColor;
 
-            Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = On and 'AccentColor' or 'MainColor';
-            Library.RegistryMap[ToggleInner].Properties.BorderColor3 = On and 'AccentColorDark' or 'OutlineColor';
+            Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = function()
+                return On and (Toggle.AccentColor or Library.AccentColor) or (Toggle.MainColor or Library.MainColor)
+            end;
+            Library.RegistryMap[ToggleInner].Properties.BorderColor3 = function()
+                return On and Library:GetDarkerColor(Toggle.AccentColor or Library.AccentColor) or Library.OutlineColor
+            end;
 
             if CheckMark then
                 CheckMark.Visible = On
@@ -4568,7 +5178,9 @@ do
         end
 
         function Toggle:SetText(Text)
-            ToggleLabel.Text = tostring(Text)
+            Toggle.Text = tostring(Text)
+            ToggleLabel.Text = Toggle.Text
+            return Toggle
         end
 
         function Toggle:AddPopup(Config)
@@ -4595,6 +5207,9 @@ do
             Library:UpdateDependencyBoxes();
         end;
         Library:ConnectTap(ToggleRegion, function(Input)
+            if Toggle.Enabled == false then
+                return
+            end
             if Library:MouseIsOverOpenedFrame() then
                 return
             end
@@ -4613,6 +5228,9 @@ do
         end);
         Library:AddFocusable(ToggleOuter, {
             Activate = function()
+                if Toggle.Enabled == false then
+                    return
+                end
                 Toggle:SetValue(not Toggle.Value)
                 Library:AttemptSave()
             end;
@@ -4629,6 +5247,25 @@ do
 
         Toggle.TextLabel = ToggleLabel;
         Toggle.Container = Container;
+        Toggle.Outer = ToggleOuter;
+        Toggle.Inner = ToggleInner;
+        Toggle.Row = Row;
+        Toggle.Text = Toggle.Text or Info.Text or '';
+        Library:AddComponentAPI(Toggle, {
+            Frame = Row;
+            Label = ToggleLabel;
+            Groupbox = Groupbox;
+            ColorTarget = ToggleInner;
+            Info = Info;
+            SetColor = function(Self, Color)
+                Self.MainColor = Color
+                Self:Display()
+            end;
+            SetAccentColor = function(Self, Color)
+                Self.AccentColor = Color
+                Self:Display()
+            end;
+        })
         setmetatable(Toggle, BaseAddons);
 
         Toggles[Idx] = Toggle;
@@ -4675,9 +5312,10 @@ do
             Callback = Info.Callback or function(Value) end;
         };
 
+        local SliderTitle = nil
         local IsCompact = CompactOverride or Info.Compact
         if not IsCompact then
-            Library:CreateLabel({
+            SliderTitle = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 10);
                 TextSize = Library.FontSize;
                 Text = Info.Text;
@@ -4760,7 +5398,7 @@ do
         end
 
         function Slider:UpdateColors()
-            Fill.BackgroundColor3 = Library.AccentColor;
+            Fill.BackgroundColor3 = Slider.AccentColor or Library.AccentColor;
         end;
 
         function Slider:Display()
@@ -4788,6 +5426,9 @@ do
             Fill.Size = UDim2.new(0, X, 1, 0);
         end;
         function Slider:StartEditing()
+            if Slider.Enabled == false then
+                return
+            end
             Slider.Editing = true
             EditBox.Text = tostring(Slider.Value)
             EditBox.Visible = true
@@ -4838,6 +5479,9 @@ do
         end;
         Library:LockScrollWhileHeld(SliderInner)
         SliderInner.InputBegan:Connect(function(Input)
+            if Slider.Enabled == false then
+                return
+            end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                 if Slider.Editing then
                     return
@@ -4897,6 +5541,21 @@ do
                 Slider:SetValue(Slider.Value + ((Direction == 'Right' or Direction == 'Up') and Step or -Step))
                 Library:AttemptSave()
             end;
+        })
+
+        Slider.Outer = SliderOuter
+        Slider.Inner = SliderInner
+        Slider.Fill = Fill
+        Slider.Label = SliderTitle
+        Library:AddComponentAPI(Slider, {
+            Frame = SliderOuter;
+            ExtraFrames = { SliderTitle };
+            Label = SliderTitle;
+            Groupbox = Groupbox;
+            ColorTarget = SliderInner;
+            AccentTarget = Fill;
+            Info = Info;
+            Text = Info.Text;
         })
 
         Slider:Display();
@@ -5467,9 +6126,10 @@ do
         local Groupbox = self;
         local Container = Groupbox.Container;
 
+        local DropdownLabel = nil
         local RelativeOffset = 0;
         if not Info.Compact then
-            local DropdownLabel = Library:CreateLabel({
+            DropdownLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 10);
                 TextSize = Library.FontSize;
                 Text = Info.Text;
@@ -5899,6 +6559,9 @@ do
         end;
 
         function Dropdown:OpenDropdown()
+            if Dropdown.Enabled == false then
+                return;
+            end
             ListOuter.Visible = true;
             Library.OpenedFrames[ListOuter] = true;
             DropdownArrow.Rotation = 180;
@@ -6017,6 +6680,26 @@ do
             Dropdown:BuildDropdownList();
             Dropdown:Display();
         end
+
+        Dropdown.Outer = DropdownOuter
+        Dropdown.Inner = DropdownInner
+        Dropdown.Label = DropdownLabel
+        Dropdown.Text = Info.Text
+        Library:AddComponentAPI(Dropdown, {
+            Frame = DropdownOuter;
+            ExtraFrames = { DropdownLabel };
+            Label = DropdownLabel;
+            Groupbox = Groupbox;
+            ColorTarget = DropdownInner;
+            Info = Info;
+            Text = Info.Text;
+            OnVisibility = function(Self, Visible)
+                if not Visible then
+                    Self:CloseDropdown()
+                end
+            end;
+            DestroyFrames = { ListOuter };
+        })
 
         Groupbox:AddBlank(Info.BlankSize or 5);
         Groupbox:Resize();
@@ -6340,9 +7023,10 @@ do
         end
 
         local Buttons = {}
+        local SegmentedTitle = nil
 
         if not Info.Compact and Info.Text and Info.Text ~= '' then
-            Library:CreateLabel({
+            SegmentedTitle = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 15);
                 TextSize = Library.FontSize;
                 Text = tostring(Info.Text);
@@ -6460,6 +7144,9 @@ do
                 { BorderColor3 = 'Black' }
             )
             Library:ConnectTap(Outer, function()
+                if Segmented.Enabled == false then
+                    return
+                end
                 if Library:MouseIsOverOpenedFrame() then
                     return
                 end
@@ -6467,6 +7154,9 @@ do
             end)
             Library:AddFocusable(Outer, {
                 Activate = function()
+                    if Segmented.Enabled == false then
+                        return
+                    end
                     ToggleOption(Option)
                 end
             })
@@ -6546,6 +7236,17 @@ do
             Func(Segmented.Value)
         end
 
+        Segmented.Frame = Row
+        Segmented.TitleLabel = SegmentedTitle
+        Library:AddComponentAPI(Segmented, {
+            Frame = Row;
+            ExtraFrames = { SegmentedTitle };
+            Label = SegmentedTitle;
+            Groupbox = Groupbox;
+            Info = Info;
+            Text = Info.Text;
+        })
+
         Update()
         Groupbox:AddBlank(Info.BlankSize or 5)
         Groupbox:Resize()
@@ -6590,8 +7291,9 @@ do
             end
         end
 
+        local RadioTitle = nil
         if Info.Text and Info.Text ~= '' then
-            Library:CreateLabel({
+            RadioTitle = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 15);
                 TextSize = Library.FontSize;
                 Text = tostring(Info.Text);
@@ -6704,6 +7406,9 @@ do
                 { BorderColor3 = 'Black' }
             )
             Library:ConnectTap(Region, function()
+                if Radio.Enabled == false then
+                    return
+                end
                 if Library:MouseIsOverOpenedFrame() then
                     return
                 end
@@ -6711,6 +7416,9 @@ do
             end)
             Library:AddFocusable(Row, {
                 Activate = function()
+                    if Radio.Enabled == false then
+                        return
+                    end
                     Select(Option)
                 end
             })
@@ -6741,6 +7449,17 @@ do
             Radio.Changed = Func
             Func(Radio.Value)
         end
+
+        Radio.Frame = Rows
+        Radio.TitleLabel = RadioTitle
+        Library:AddComponentAPI(Radio, {
+            Frame = Rows;
+            ExtraFrames = { RadioTitle };
+            Label = RadioTitle;
+            Groupbox = Groupbox;
+            Info = Info;
+            Text = Info.Text;
+        })
 
         Update()
         Groupbox:AddBlank(Info.BlankSize or 5)
@@ -6777,8 +7496,9 @@ do
             return tonumber(string.format('%.' .. Slider.Rounding .. 'f', Value))
         end
 
+        local RangeTitle = nil
         if not Info.Compact then
-            Library:CreateLabel({
+            RangeTitle = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 10);
                 TextSize = Library.FontSize;
                 Text = tostring(Info.Text or 'Range');
@@ -6925,7 +7645,7 @@ do
         end)
 
         SliderInner.InputBegan:Connect(function(Input)
-            if not Library:IsTapInput(Input) or Library:MouseIsOverOpenedFrame() then
+            if Slider.Enabled == false or not Library:IsTapInput(Input) or Library:MouseIsOverOpenedFrame() then
                 return
             end
             local TrackWidth = math.max(SliderInner.AbsoluteSize.X, 1)
@@ -6976,6 +7696,21 @@ do
             end;
         })
 
+        Slider.Outer = SliderOuter
+        Slider.Inner = SliderInner
+        Slider.Fill = Fill
+        Slider.Label = RangeTitle
+        Library:AddComponentAPI(Slider, {
+            Frame = SliderOuter;
+            ExtraFrames = { RangeTitle };
+            Label = RangeTitle;
+            Groupbox = Groupbox;
+            ColorTarget = SliderInner;
+            AccentTarget = Fill;
+            Info = Info;
+            Text = Info.Text;
+        })
+
         Groupbox:AddBlank(Info.BlankSize or 6)
         Groupbox:Resize()
         task.defer(function()
@@ -7002,8 +7737,9 @@ do
         }
         Progress.Value = math.clamp(tonumber(Info.Default) or Progress.Min, Progress.Min, Progress.Max)
 
+        local ProgressTitle = nil
         if Info.Text and Info.Text ~= '' then
-            Library:CreateLabel({
+            ProgressTitle = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 10);
                 TextSize = Library.FontSize;
                 Text = tostring(Info.Text);
@@ -7103,6 +7839,21 @@ do
             Func(Progress.Value)
         end
 
+        Progress.Outer = Outer
+        Progress.Inner = Inner
+        Progress.Fill = Fill
+        Progress.Label = ProgressTitle
+        Library:AddComponentAPI(Progress, {
+            Frame = Outer;
+            ExtraFrames = { ProgressTitle };
+            Label = ProgressTitle;
+            Groupbox = Groupbox;
+            ColorTarget = Inner;
+            AccentTarget = Fill;
+            Info = Info;
+            Text = Info.Text;
+        })
+
         Progress:Display()
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, Outer)
@@ -7125,7 +7876,7 @@ do
             Callback = Info.Callback or function() end;
         }
 
-        Library:CreateLabel({
+        local TextAreaTitle = Library:CreateLabel({
             Size = UDim2.new(1, 0, 0, 15);
             TextSize = Library.FontSize;
             Text = tostring(Info.Text or 'Text');
@@ -7224,6 +7975,24 @@ do
                 TextArea:SetValue(Box.Text)
             end
         end)
+
+        TextArea.Outer = Outer
+        TextArea.Inner = Inner
+        TextArea.TextBox = Box
+        TextArea.Label = TextAreaTitle
+        Library:AddComponentAPI(TextArea, {
+            Frame = Outer;
+            ExtraFrames = { TextAreaTitle };
+            Label = TextAreaTitle;
+            Groupbox = Groupbox;
+            ColorTarget = Inner;
+            Info = Info;
+            Text = Info.Text,
+            EnabledHandler = function(Self, Enabled)
+                Box.TextEditable = Enabled
+                Box.Active = Enabled
+            end,
+        })
 
         Groupbox:AddBlank(5)
         Groupbox:Resize()
@@ -7367,6 +8136,13 @@ do
             return Result
         end
 
+        KeyValue.Frame = Holder
+        Library:AddComponentAPI(KeyValue, {
+            Frame = Holder;
+            Groupbox = Groupbox;
+            Info = Info;
+        })
+
         KeyValue:SetRows(Source)
         Groupbox:AddBlank(Info.BlankSize or 5)
         Groupbox:Resize()
@@ -7400,8 +8176,9 @@ do
         end
         local ColumnCount = #Table.Columns
 
+        local TableTitle = nil
         if Info.Text and Info.Text ~= '' then
-            Library:CreateLabel({
+            TableTitle = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 15);
                 TextSize = Library.FontSize;
                 Text = tostring(Info.Text);
@@ -7574,7 +8351,7 @@ do
                 table.insert(Table.RowFrames, RowFrame)
                 if Table.RowClick then
                     Library:ConnectTap(RowFrame, function()
-                        if Library:MouseIsOverOpenedFrame() then
+                        if Table.Enabled == false or Library:MouseIsOverOpenedFrame() then
                             return
                         end
                         Library:SafeCallback(Table.RowClick, RowData, RowIndex, Table)
@@ -7594,7 +8371,7 @@ do
             table.insert(Table.RowFrames, RowFrame)
             if Table.RowClick then
                 Library:ConnectTap(RowFrame, function()
-                    if Library:MouseIsOverOpenedFrame() then
+                    if Table.Enabled == false or Library:MouseIsOverOpenedFrame() then
                         return
                     end
                     Library:SafeCallback(Table.RowClick, RowData, RowIndex, Table)
@@ -7616,6 +8393,20 @@ do
             end
             return Table
         end
+
+        Table.Outer = Outer
+        Table.Inner = Inner
+        Table.Scroll = Scroll
+        Table.Label = TableTitle
+        Library:AddComponentAPI(Table, {
+            Frame = Outer;
+            ExtraFrames = { TableTitle };
+            Label = TableTitle;
+            Groupbox = Groupbox;
+            ColorTarget = Inner;
+            Info = Info;
+            Text = Info.Text,
+        })
 
         Table:SetRows(Info.Rows or {})
         Groupbox:AddBlank(Info.BlankSize or 5)
@@ -7705,6 +8496,18 @@ do
             return Badge.Badge
         end
 
+        Badge.Frame = Row
+        Badge.Outer = BadgeOuter
+        Badge.Inner = BadgeInner
+        Library:AddComponentAPI(Badge, {
+            Frame = Row;
+            Label = Label;
+            Groupbox = Groupbox;
+            AccentTarget = BadgeInner;
+            Info = Info;
+            Text = Info.Text,
+        })
+
         Fit()
         Groupbox:AddBlank(Info.BlankSize or 4)
         Groupbox:Resize()
@@ -7728,8 +8531,9 @@ do
             Callback = Info.Callback or Info.OnClick;
         }
 
+        local ImageTitle = nil
         if Info.Text and Info.Text ~= '' then
-            Library:CreateLabel({
+            ImageTitle = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 15);
                 TextSize = Library.FontSize;
                 Text = tostring(Info.Text);
@@ -7789,7 +8593,7 @@ do
 
         if type(Image.Callback) == 'function' then
             Library:ConnectTap(Holder, function()
-                if Library:MouseIsOverOpenedFrame() then
+                if Image.Enabled == false or Library:MouseIsOverOpenedFrame() then
                     return
                 end
                 Library:SafeCallback(Image.Callback, Image)
@@ -7826,6 +8630,19 @@ do
             end
             return Image
         end
+
+        Image.Frame = Holder
+        Image.Outer = Holder
+        Image.Label = ImageTitle
+        Library:AddComponentAPI(Image, {
+            Frame = Holder;
+            ExtraFrames = { ImageTitle };
+            Label = ImageTitle;
+            Groupbox = Groupbox;
+            ColorTarget = Holder;
+            Info = Info;
+            Text = Info.Text,
+        })
 
         Groupbox:AddBlank(Info.BlankSize or 5)
         Groupbox:Resize()
@@ -7998,7 +8815,11 @@ local function CreatePanelWindow(Config, Kind)
     local Gui = Config.Gui or Library:CreatePanelGui(Kind or 'Panel')
     Panel.Gui = Gui
 
-    local AccentThickness = (Config.Accent == false) and 0 or 2
+    local AccentEnabled = Config.Accent
+    if AccentEnabled == nil then
+        AccentEnabled = Library.PanelAccent == true
+    end
+    local AccentThickness = AccentEnabled and 2 or 0
     local TitleHeight = math.max(tonumber(Config.TitleHeight) or 20, 14)
     local HeaderHeight = AccentThickness + TitleHeight
     Panel.AccentThickness = AccentThickness
@@ -8032,14 +8853,16 @@ local function CreatePanelWindow(Config, Kind)
         BackgroundColor3 = 'MainColor';
         BorderColor3 = 'OutlineColor';
     })
+    Library:MarkOutlinePair(Outer, Inner)
 
     local AccentBar = nil
-    if AccentThickness > 0 then
+    if Config.Accent ~= false then
         AccentBar = Library:Create('Frame', {
             Name = 'Accent';
             BackgroundColor3 = Library.AccentColor;
             BorderSizePixel = 0;
             Size = UDim2.new(1, 0, 0, AccentThickness);
+            Visible = AccentThickness > 0;
             ZIndex = 3;
             Parent = Inner;
         })
@@ -8223,6 +9046,22 @@ local function CreatePanelWindow(Config, Kind)
         return self
     end
 
+    function Panel:SetAccent(Enabled)
+        if not AccentBar then
+            return self
+        end
+        local Show = Enabled ~= false
+        AccentThickness = Show and 2 or 0
+        HeaderHeight = AccentThickness + TitleHeight
+        self.AccentThickness = AccentThickness
+        self.HeaderHeight = HeaderHeight
+        AccentBar.Visible = Show
+        AccentBar.Size = UDim2.new(1, 0, 0, AccentThickness)
+        TitleBar.Position = UDim2.fromOffset(0, AccentThickness)
+        self:Resize()
+        return self
+    end
+
     function Panel:GetTitle()
         return self.Title
     end
@@ -8269,6 +9108,18 @@ local function CreatePanelWindow(Config, Kind)
 
     function Panel:GetSize()
         return Outer.Size
+    end
+
+    function Panel:SetCornerRadius(Radius)
+        self.CornerRadius = Radius
+        for _, Frame in next, { Outer, Inner, TitleBar } do
+            Library:SetCorner(Frame, Radius)
+        end
+        return self
+    end
+
+    function Panel:GetCornerRadius()
+        return self.CornerRadius
     end
 
     function Panel:Raise()
@@ -11867,19 +12718,29 @@ function Library:CreateModal(Config)
         BackgroundColor3 = 'MainColor';
         BorderColor3 = 'OutlineColor';
     })
-    local AccentBar = Library:Create('Frame', {
-        BackgroundColor3 = Library.AccentColor;
-        BorderSizePixel = 0;
-        Size = UDim2.new(1, 0, 0, 2);
-        ZIndex = 4;
-        Parent = Inner;
-    })
-    Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor' })
+    Library:MarkOutlinePair(Outer, Inner)
+    local AccentEnabled = Config.Accent
+    if AccentEnabled == nil then
+        AccentEnabled = Library.PanelAccent == true
+    end
+    local AccentThickness = AccentEnabled and 2 or 0
+    local AccentBar = nil
+    if Config.Accent ~= false then
+        AccentBar = Library:Create('Frame', {
+            BackgroundColor3 = Library.AccentColor;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 0, AccentThickness);
+            Visible = AccentThickness > 0;
+            ZIndex = 4;
+            Parent = Inner;
+        })
+        Library:AddToRegistry(AccentBar, { BackgroundColor3 = 'AccentColor' })
+    end
     local TitleBar = Library:Create('Frame', {
         Active = true;
         BackgroundColor3 = Library.BackgroundColor;
         BorderSizePixel = 0;
-        Position = UDim2.fromOffset(0, 2);
+        Position = UDim2.fromOffset(0, AccentThickness);
         Size = UDim2.new(1, 0, 0, 20);
         ZIndex = 4;
         Parent = Inner;
@@ -11911,7 +12772,7 @@ function Library:CreateModal(Config)
     local Container = Library:Create('Frame', {
         BackgroundTransparency = 1;
         BorderSizePixel = 0;
-        Position = UDim2.fromOffset(6, 28);
+        Position = UDim2.fromOffset(6, 26 + AccentThickness);
         Size = UDim2.new(1, -12, 0, 0);
         ZIndex = 3;
         Parent = Inner;
@@ -11928,6 +12789,8 @@ function Library:CreateModal(Config)
     Modal.Container = Container
     Modal.Blocker = Blocker
     Modal.TitleBar = TitleBar
+    Modal.AccentBar = AccentBar
+    Modal.AccentThickness = AccentThickness
     local DragInput, DragStart, DragOrigin = nil, nil, nil
 
     function Modal:Resize()
@@ -11936,8 +12799,48 @@ function Library:CreateModal(Config)
         end
         local ContentHeight = math.max(Layout.AbsoluteContentSize.Y, 0)
         Container.Size = UDim2.new(1, -12, 0, ContentHeight)
-        Outer.Size = UDim2.fromOffset(self.Width, 28 + ContentHeight + 8)
+        Outer.Size = UDim2.fromOffset(self.Width, 26 + (self.AccentThickness or 0) + ContentHeight + 8)
         return self
+    end
+
+    function Modal:SetAccent(Enabled)
+        if not AccentBar then
+            return self
+        end
+        local Show = Enabled ~= false
+        self.AccentThickness = Show and 2 or 0
+        AccentBar.Visible = Show
+        AccentBar.Size = UDim2.new(1, 0, 0, self.AccentThickness)
+        TitleBar.Position = UDim2.fromOffset(0, self.AccentThickness)
+        Container.Position = UDim2.fromOffset(6, 26 + self.AccentThickness)
+        self:Resize()
+        return self
+    end
+
+    function Modal:SetWidth(Width)
+        local NewWidth = tonumber(Width)
+        if NewWidth then
+            self.Width = math.max(NewWidth, 120)
+            self:Resize()
+            self:Clamp()
+        end
+        return self
+    end
+
+    function Modal:GetWidth()
+        return self.Width
+    end
+
+    function Modal:SetCornerRadius(Radius)
+        self.CornerRadius = Radius
+        for _, Frame in next, { Outer, Inner, TitleBar } do
+            Library:SetCorner(Frame, Radius)
+        end
+        return self
+    end
+
+    function Modal:GetCornerRadius()
+        return self.CornerRadius
     end
 
     function Modal:Clamp()
@@ -12285,6 +13188,7 @@ function Library:CreateContextMenu(InputConfig, Position)
         BackgroundColor3 = 'MainColor';
         BorderColor3 = 'OutlineColor';
     })
+    Library:MarkOutlinePair(Outer, Inner)
     local Scroll = Library:Create('ScrollingFrame', {
         BackgroundTransparency = 1;
         BorderSizePixel = 0;
@@ -13052,7 +13956,7 @@ function Library:CreateWindow(...)
     }
 
     local ResizeGrip = nil
-    if Config.Resizable ~= false then
+    do
         ResizeGrip = Library:Create('TextButton', {
             Name = 'ResizeGrip';
             BackgroundTransparency = 1;
@@ -13062,6 +13966,7 @@ function Library:CreateWindow(...)
             Size = UDim2.fromOffset(18, 18);
             Text = '';
             AutoButtonColor = false;
+            Visible = Config.Resizable ~= false;
             ZIndex = 10;
             Parent = Outer;
         })
@@ -13071,7 +13976,7 @@ function Library:CreateWindow(...)
         local StartSize = nil
 
         ResizeGrip.InputBegan:Connect(function(Input)
-            if Library.Locked or Outer:GetAttribute('LibraryLocked') then
+            if Window.Resizable == false or Library.Locked or Outer:GetAttribute('LibraryLocked') then
                 return
             end
             if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
@@ -13120,6 +14025,7 @@ function Library:CreateWindow(...)
         BackgroundColor3 = 'MainColor';
         BorderColor3 = 'OutlineColor';
     });
+    Library:MarkOutlinePair(Outer, Inner)
     local WindowLabel = Library:CreateLabel({
         Position = UDim2.new(0, 0, 0, 0);
         Size = UDim2.new(1, 0, 0, 25);
@@ -14131,7 +15037,9 @@ function Library:CreateWindow(...)
     Window.Maximized = false
     Window.Locked = false
     Window.Draggable = true
+    Window.Resizable = Config.Resizable ~= false
     Window.Transparency = 0
+    Window.CornerRadius = Library.CornerRadius
 
     function Window:SetVisible(Bool)
         if Bool == false then
@@ -14200,7 +15108,7 @@ function Library:CreateWindow(...)
             Outer.Size = Window.CollapsedSize
         end
         if ResizeGrip then
-            ResizeGrip.Visible = true
+            ResizeGrip.Visible = Window.Resizable ~= false
         end
         return Window
     end
@@ -14342,9 +15250,29 @@ function Library:CreateWindow(...)
         Window.Draggable = Bool ~= false
         Outer:SetAttribute('LibraryLocked', not Window.Draggable)
         if ResizeGrip then
-            ResizeGrip.Visible = Window.Draggable and not Window.Collapsed
+            ResizeGrip.Visible = Window.Resizable ~= false and Window.Draggable and not Window.Collapsed
         end
         return Window
+    end
+
+    function Window:SetResizable(Bool)
+        Window.Resizable = Bool ~= false
+        if ResizeGrip then
+            ResizeGrip.Visible = Window.Resizable and Window.Draggable and not Window.Collapsed
+        end
+        return Window
+    end
+
+    function Window:SetCornerRadius(Radius)
+        Window.CornerRadius = Radius
+        for _, Frame in next, { Outer, Inner, TabBarOuter, MainSectionOuter, MainSectionInner, TabContainer } do
+            Library:SetCorner(Frame, Radius)
+        end
+        return Window
+    end
+
+    function Window:GetCornerRadius()
+        return Window.CornerRadius
     end
 
     function Window:Pin()
