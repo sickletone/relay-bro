@@ -837,6 +837,15 @@ Options.GradientPicker:OnGradientChanged(function(Sequence)
 	print("[cb] Gradient changed:", Sequence)
 end)
 
+-- Gradient theme colors
+-- Theme color pickers apply their gradient to the UI when you switch them to Gradient mode.
+-- You can also set a theme gradient from code. Pass nil to return to the solid color.
+-- Library:SetThemeGradient("AccentColor", ColorSequence.new({
+-- 	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 167, 217)),
+-- 	ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 170, 255)),
+-- }))
+-- Library:SetThemeGradient("AccentColor", nil)
+
 -- Label:AddKeyPicker
 -- Arguments: Idx, Info
 

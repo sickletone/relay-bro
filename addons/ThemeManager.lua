@@ -28,11 +28,45 @@ local ThemeManager = {} do
 		-- custom themes are just regular dictionaries instead of an array with { index, dictionary }
 
 		local scheme = data[2]
-		for idx, col in next, customThemeData or scheme do
-			self.Library[idx] = Color3.fromHex(col)
-			
-			if Options[idx] then
-				Options[idx]:SetValueRGB(Color3.fromHex(col))
+		local Source = customThemeData or scheme
+		local Fields = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor", "RiskColor" }
+		self.Library.ThemeGradients = self.Library.ThemeGradients or {}
+
+		for idx, col in next, Source do
+			if type(col) == 'string' and not tostring(idx):match('Gradient$') then
+				local Success, Color = pcall(Color3.fromHex, col)
+				if Success and Color then
+					self.Library[idx] = Color
+					self.Library.ThemeGradients[idx] = nil
+					if Options[idx] then
+						if Options[idx].SetMode then
+							Options[idx]:SetMode('Solid')
+						end
+						Options[idx]:SetValueRGB(Color)
+					end
+				end
+			end
+		end
+
+		if customThemeData then
+			for _, Field in next, Fields do
+				local GradientData = customThemeData[Field .. 'Gradient']
+				local Picker = Options[Field]
+				if type(GradientData) == 'table' and Picker and Picker.SetGradientStops then
+					local Stops = {}
+					for _, Stop in next, GradientData do
+						if type(Stop) == 'table' then
+							local Success, Color = pcall(Color3.fromHex, tostring(Stop.Color))
+							if Success and Color then
+								table.insert(Stops, { Position = tonumber(Stop.Position) or 0; Color = Color })
+							end
+						end
+					end
+					if #Stops >= 2 then
+						Picker:SetGradientStops(Stops)
+						Picker:SetMode('Gradient')
+					end
+				end
 			end
 		end
 
@@ -42,9 +76,16 @@ local ThemeManager = {} do
 	function ThemeManager:ThemeUpdate()
 		-- This allows us to force apply themes without loading the themes tab :)
 		local options = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor", "RiskColor" }
+		self.Library.ThemeGradients = self.Library.ThemeGradients or {}
 		for i, field in next, options do
 			if Options and Options[field] then
-				self.Library[field] = Options[field].Value
+				local Picker = Options[field]
+				self.Library[field] = Picker.Value
+				if Picker.GetMode and Picker:GetMode() == 'Gradient' and Picker.GetGradient then
+					self.Library.ThemeGradients[field] = Picker:GetGradient()
+				else
+					self.Library.ThemeGradients[field] = nil
+				end
 			end
 		end
 
@@ -161,6 +202,12 @@ local ThemeManager = {} do
 		Options.OutlineColor:OnChanged(UpdateTheme)
 		Options.FontColor:OnChanged(UpdateTheme)
 		Options.RiskColor:OnChanged(UpdateTheme)
+
+		for _, Field in next, { "BackgroundColor", "MainColor", "AccentColor", "OutlineColor", "FontColor", "RiskColor" } do
+			if Options[Field] and Options[Field].OnGradientChanged then
+				Options[Field]:OnGradientChanged(UpdateTheme)
+			end
+		end
 	end
 
 	function ThemeManager:GetCustomTheme(file)
@@ -188,7 +235,15 @@ local ThemeManager = {} do
 		local fields = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor", "RiskColor" }
 
 		for _, field in next, fields do
-			theme[field] = Options[field].Value:ToHex()
+			local Picker = Options[field]
+			theme[field] = Picker.Value:ToHex()
+			if Picker.GetMode and Picker:GetMode() == 'Gradient' and Picker.GetGradientStops then
+				local Stops = {}
+				for _, Stop in next, Picker:GetGradientStops() do
+					table.insert(Stops, { Position = Stop.Position; Color = Stop.Color:ToHex() })
+				end
+				theme[field .. 'Gradient'] = Stops
+			end
 		end
 
 		writefile(self.Folder .. '/themes/' .. file .. '.json', httpService:JSONEncode(theme))

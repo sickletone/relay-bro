@@ -101,6 +101,9 @@ local Library = {
     CustomGuis = {};
     Themes = {};
     Theme = nil;
+    ThemeGradients = {};
+    ThemeGradientObjects = {};
+    PickerBlockers = {};
     Windows = {};
     Components = {};
     Sections = {};
@@ -383,6 +386,19 @@ function Library:SetCustomization(Config)
     for _, Key in next, { 'FontColor', 'MainColor', 'BackgroundColor', 'AccentColor', 'OutlineColor', 'RiskColor' } do
         if typeof(Config[Key]) == 'Color3' then
             Library[Key] = Config[Key]
+            if Library.ThemeGradients then
+                Library.ThemeGradients[Key] = nil
+            end
+        end
+    end
+
+    if type(Config.Gradients) == 'table' and Library.ThemeGradients then
+        for Key, Sequence in next, Config.Gradients do
+            if typeof(Sequence) == 'ColorSequence' then
+                Library.ThemeGradients[Key] = Sequence
+            elseif Sequence == false then
+                Library.ThemeGradients[Key] = nil
+            end
         end
     end
 
@@ -484,13 +500,37 @@ function Library:RegisterTheme(Name, Theme)
     end
 
     local Data = {}
-    for Key, Value in next, Theme do
-        local Color = ToThemeColor(Value)
-        if Color then
-            Data[Key] = Color
-        elseif Key == 'Font' or Key == 'FontSize' or Key == 'CornerRadius' or Key == 'Overlay' then
-            Data[Key] = Value
+    local Gradients = nil
+
+    if type(Theme.Gradients) == 'table' then
+        Gradients = {}
+        for Key, Value in next, Theme.Gradients do
+            if typeof(Value) == 'ColorSequence' then
+                Gradients[Key] = Value
+            end
         end
+    end
+
+    for Key, Value in next, Theme do
+        if Key ~= 'Gradients' then
+            if typeof(Value) == 'ColorSequence' then
+                Gradients = Gradients or {}
+                Gradients[Key] = Value
+                local First = Value.Keypoints[1]
+                Data[Key] = First and First.Value or Color3.new(1, 1, 1)
+            else
+                local Color = ToThemeColor(Value)
+                if Color then
+                    Data[Key] = Color
+                elseif Key == 'Font' or Key == 'FontSize' or Key == 'CornerRadius' or Key == 'Overlay' then
+                    Data[Key] = Value
+                end
+            end
+        end
+    end
+
+    if Gradients then
+        Data.Gradients = Gradients
     end
 
     Library.Themes[Name] = Data
@@ -820,6 +860,12 @@ function Library:CloseOpenedFrames()
         pcall(function() Frame.Visible = false end)
     end
     Library.OpenedFrames = {}
+
+    for _, Blocker in next, Library.PickerBlockers or {} do
+        if Blocker then
+            pcall(function() Blocker.Visible = false end)
+        end
+    end
 
     for _, Popup in next, Library.Popups or {} do
         pcall(function() Popup:Hide() end)
@@ -1615,16 +1661,75 @@ function Library:RemoveFromRegistry(Instance)
     end;
 end;
 
+local GradientableProperties = {
+    BackgroundColor3 = true;
+    TextColor3 = true;
+    ImageColor3 = true;
+}
+
 function Library:UpdateColorsUsingRegistry()
+    Library.ThemeGradients = Library.ThemeGradients or {}
+    Library.ThemeGradientObjects = Library.ThemeGradientObjects or {}
+
     for Idx, Object in next, Library.Registry do
         for Property, ColorIdx in next, Object.Properties do
+            local Target = Object.Instance
             if type(ColorIdx) == 'string' then
-                Object.Instance[Property] = Library[ColorIdx];
+                local Sequence = Library.ThemeGradients[ColorIdx]
+                if Sequence and GradientableProperties[Property] and Target and Target:IsA('GuiObject') then
+                    local Entry = Library.ThemeGradientObjects[Target]
+                    local Gradient = Entry and Entry.Gradient
+                    if not Gradient or not Gradient.Parent then
+                        local HasOther = false
+                        for _, Child in next, Target:GetChildren() do
+                            if Child:IsA('UIGradient') and not Child:GetAttribute('ThemeGradient') then
+                                HasOther = true
+                                break
+                            end
+                        end
+                        if not HasOther then
+                            Gradient = Instance.new('UIGradient')
+                            Gradient.Name = 'ThemeGradient'
+                            Gradient:SetAttribute('ThemeGradient', true)
+                            Gradient.Parent = Target
+                        end
+                    end
+                    if Gradient then
+                        Gradient.Color = Sequence
+                        Library.ThemeGradientObjects[Target] = { Gradient = Gradient; Property = Property; }
+                        Target[Property] = Color3.new(1, 1, 1)
+                    else
+                        Target[Property] = Library[ColorIdx]
+                    end
+                else
+                    local Entry = Library.ThemeGradientObjects[Target]
+                    if Entry and Entry.Property == Property then
+                        Library.ThemeGradientObjects[Target] = nil
+                        if Entry.Gradient then
+                            pcall(function() Entry.Gradient:Destroy() end)
+                        end
+                    end
+                    Target[Property] = Library[ColorIdx]
+                end
             elseif type(ColorIdx) == 'function' then
                 Object.Instance[Property] = ColorIdx()
             end
         end;
     end;
+end
+
+function Library:SetThemeGradient(Field, Sequence)
+    Library.ThemeGradients = Library.ThemeGradients or {}
+    if typeof(Sequence) == 'ColorSequence' then
+        Library.ThemeGradients[Field] = Sequence
+    else
+        Library.ThemeGradients[Field] = nil
+    end
+    Library:UpdateColorsUsingRegistry()
+end
+
+function Library:GetThemeGradient(Field)
+    return Library.ThemeGradients and Library.ThemeGradients[Field]
 end;
 
 function Library:GiveSignal(Signal)
@@ -1789,6 +1894,9 @@ function Library:Unload()
     Library.Components = {}
     Library.Themes = {}
     Library.Theme = nil
+    Library.ThemeGradients = {}
+    Library.ThemeGradientObjects = {}
+    Library.PickerBlockers = {}
     Library.Labels = {}
     Library.Registry = {}
     Library.RegistryMap = {}
@@ -1883,6 +1991,7 @@ do
 
         local PickerFrameOuter = Library:Create('Frame', {
             Name = 'Color';
+            Active = true;
             BackgroundColor3 = Color3.new(1, 1, 1);
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(DisplayFrame.AbsolutePosition.X, DisplayFrame.AbsolutePosition.Y + 18),
@@ -2010,6 +2119,7 @@ do
         end))
 
         local PickerFrameInner = Library:Create('Frame', {
+            Active = true;
             BackgroundColor3 = Library.BackgroundColor;
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
@@ -2017,6 +2127,39 @@ do
             ZIndex = 16;
             Parent = PickerFrameOuter;
         });
+        local PickerInputBlock = Library:Create('TextButton', {
+            Name = 'PickerInputBlock';
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            Text = '';
+            AutoButtonColor = false;
+            Active = true;
+            ZIndex = 16;
+            Parent = PickerFrameInner;
+        });
+        PickerInputBlock.InputBegan:Connect(function() end);
+
+        local PickerBlocker = nil
+        do
+            local BlockerParent = Library.PopupGui or ScreenGui
+            if BlockerParent then
+                PickerBlocker = Library:Create('TextButton', {
+                    Name = 'ColorPickerBlocker';
+                    BackgroundTransparency = 1;
+                    BorderSizePixel = 0;
+                    Size = UDim2.fromScale(1, 1);
+                    Position = UDim2.fromOffset(0, 0);
+                    Text = '';
+                    AutoButtonColor = false;
+                    Active = true;
+                    Visible = false;
+                    ZIndex = 14;
+                    Parent = BlockerParent;
+                });
+                Library.PickerBlockers[PickerFrameOuter] = PickerBlocker
+            end
+        end
         local Highlight = Library:Create('Frame', {
             BackgroundColor3 = Library.AccentColor;
             BorderSizePixel = 0;
@@ -2077,6 +2220,7 @@ do
         end)
 
         local SatVibMapOuter = Library:Create('Frame', {
+            Active = true;
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.new(0, 4, 0, 42);
             Size = UDim2.new(0, 200, 0, 200);
@@ -2084,6 +2228,7 @@ do
             Parent = PickerFrameInner;
         });
         local SatVibMapInner = Library:Create('Frame', {
+            Active = true;
             BackgroundColor3 = Library.BackgroundColor;
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
@@ -2092,6 +2237,7 @@ do
             Parent = SatVibMapOuter;
         });
         local SatVibMap = Library:Create('ImageLabel', {
+            Active = true;
             BorderSizePixel = 0;
             Size = UDim2.new(1, 0, 1, 0);
             ZIndex = 18;
@@ -2117,6 +2263,7 @@ do
         })
 
         local HueSelectorOuter = Library:Create('Frame', {
+            Active = true;
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.new(0, 208, 0, 42);
             Size = UDim2.new(0, 15, 0, 200);
@@ -2125,6 +2272,7 @@ do
         });
 
         local HueSelectorInner = Library:Create('Frame', {
+            Active = true;
             BackgroundColor3 = Color3.new(1, 1, 1);
             BorderSizePixel = 0;
             Size = UDim2.new(1, 0, 1, 0);
@@ -2217,6 +2365,7 @@ do
         Library:AddToRegistry(TransparencyValue, { TextColor3 = 'FontColor' });
 
         TransparencyBoxOuter = Library:Create('Frame', {
+            Active = true;
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(4, 283);
             Size = UDim2.new(1, -8, 0, 12);
@@ -2224,6 +2373,7 @@ do
             Parent = PickerFrameInner;
         });
         TransparencyBoxInner = Library:Create('Frame', {
+            Active = true;
             BackgroundTransparency = 1;
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
@@ -2276,6 +2426,7 @@ do
         Library:AddToRegistry(GradientHeader, { TextColor3 = 'FontColor' })
 
         local GradientBarOuter = Library:Create('Frame', {
+            Active = true;
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.fromOffset(4, 319);
             Size = UDim2.new(1, -8, 0, 14);
@@ -2284,6 +2435,7 @@ do
         })
 
         local GradientBar = Library:Create('Frame', {
+            Active = true;
             BackgroundTransparency = 1;
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
@@ -2328,23 +2480,52 @@ do
         end
 
         local function GetGradientSequence()
-            local Keypoints = {}
-            local LastTime = -1
-
+            local Stops = {}
             for _, Stop in next, ColorPicker.Stops do
-                local Time = math.clamp(Stop.Position, 0, 1)
-                if Time <= LastTime then
-                    Time = math.min(LastTime + 0.01, 1)
-                end
+                table.insert(Stops, {
+                    Position = math.clamp(tonumber(Stop.Position) or 0, 0, 1);
+                    Color = Stop.Color;
+                })
+            end
+            table.sort(Stops, function(A, B)
+                return A.Position < B.Position
+            end)
 
-                if Time > LastTime then
+            local Keypoints = {}
+            if #Stops == 0 then
+                table.insert(Keypoints, ColorSequenceKeypoint.new(0, ColorPicker.Value))
+                table.insert(Keypoints, ColorSequenceKeypoint.new(1, ColorPicker.Value))
+                return ColorSequence.new(Keypoints)
+            end
+
+            if Stops[1].Position > 0 then
+                table.insert(Keypoints, ColorSequenceKeypoint.new(0, Stops[1].Color))
+            end
+
+            local LastTime = -1
+            local LastColor = Stops[1].Color
+            for _, Stop in next, Stops do
+                local Time = Stop.Position
+                if Time <= LastTime then
+                    Time = LastTime + 0.0001
+                end
+                if Time > 0 and Time < 1 and Time > LastTime then
                     table.insert(Keypoints, ColorSequenceKeypoint.new(Time, Stop.Color))
                     LastTime = Time
+                    LastColor = Stop.Color
+                elseif Time >= 1 and LastTime < 1 then
+                    table.insert(Keypoints, ColorSequenceKeypoint.new(1, Stop.Color))
+                    LastTime = 1
+                    LastColor = Stop.Color
+                elseif Time <= 0 and LastTime < 0 then
+                    table.insert(Keypoints, ColorSequenceKeypoint.new(0, Stop.Color))
+                    LastTime = 0
+                    LastColor = Stop.Color
                 end
             end
 
-            if #Keypoints == 0 then
-                table.insert(Keypoints, ColorSequenceKeypoint.new(0, ColorPicker.Value))
+            if LastTime < 1 then
+                table.insert(Keypoints, ColorSequenceKeypoint.new(1, LastColor))
             end
             if #Keypoints == 1 then
                 table.insert(Keypoints, ColorSequenceKeypoint.new(1, Keypoints[1].Value))
@@ -2368,12 +2549,13 @@ do
                 local Marker = StopMarkers[Index]
                 if not Marker then
                     Marker = Library:Create('TextButton', {
+                        Name = 'GradientStop';
                         AnchorPoint = Vector2.new(0.5, 0.5);
                         BackgroundColor3 = Library.FontColor;
                         BorderColor3 = Color3.new(0, 0, 0);
                         BorderSizePixel = 1;
                         Position = UDim2.new(Stop.Position, 0, 0.5, 0);
-                        Size = UDim2.fromOffset(8, 20);
+                        Size = UDim2.fromOffset(12, 22);
                         Text = '';
                         AutoButtonColor = false;
                         ZIndex = 24;
@@ -2447,16 +2629,17 @@ do
                 return
             end
 
-            GradientPreviewGradient.Color = GetGradientSequence()
+            local Sequence = GetGradientSequence()
+            GradientPreviewGradient.Color = Sequence
             UpdateStopMarkers()
 
             local ShowGradient = AllowGradient and ColorPicker.Mode == 'Gradient'
             DisplayGradient.Enabled = ShowGradient
             if ShowGradient then
-                DisplayGradient.Color = GetGradientSequence()
+                DisplayGradient.Color = Sequence
             end
 
-            Library:SafeCallback(ColorPicker.GradientChanged, GetGradientSequence(), ColorPicker.Transparency)
+            Library:SafeCallback(ColorPicker.GradientChanged, Sequence, ColorPicker.Transparency)
         end
 
         local AddStopButton = Library:Create('TextButton', {
@@ -2874,22 +3057,46 @@ do
             Func(ColorPicker.Value)
         end;
 
+        if PickerBlocker then
+            PickerBlocker.InputBegan:Connect(function(Input)
+                if Library:IsTapInput(Input) then
+                    ColorPicker:Hide()
+                    ContextMenu:Hide()
+                end
+            end)
+        end
+
         function ColorPicker:Show()
             for Frame, Val in next, Library.OpenedFrames do
                 if Frame.Name == 'Color' then
                     Frame.Visible = false;
                     Library.OpenedFrames[Frame] = nil;
+                    local OtherBlocker = Library.PickerBlockers[Frame]
+                    if OtherBlocker then
+                        OtherBlocker.Visible = false
+                    end
                 end;
             end;
+            for Other, OtherBlocker in next, Library.PickerBlockers do
+                if Other ~= PickerFrameOuter and OtherBlocker then
+                    OtherBlocker.Visible = false
+                end
+            end
 
             PickerFrameOuter.Visible = true;
             Library.OpenedFrames[PickerFrameOuter] = true;
+            if PickerBlocker then
+                PickerBlocker.Visible = true
+            end
             UpdatePickerPosition();
             task.defer(UpdatePickerPosition);
         end;
         function ColorPicker:Hide()
             PickerFrameOuter.Visible = false;
             Library.OpenedFrames[PickerFrameOuter] = nil;
+            if PickerBlocker then
+                PickerBlocker.Visible = false
+            end
         end;
         function ColorPicker:SetValue(HSV, Transparency)
             local Color = Color3.fromHSV(HSV[1], HSV[2], HSV[3]);
