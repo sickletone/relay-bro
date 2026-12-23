@@ -573,11 +573,14 @@ function Library:GetSkinIcon(MapKey, Name)
     if Entry == nil then
         local Target = NormalizeIconKey(Name)
         for Key, Value in next, Map do
-            if NormalizeIconKey(Key) == Target then
+            if Key ~= '__default' and NormalizeIconKey(Key) == Target then
                 Entry = Value
                 break
             end
         end
+    end
+    if Entry == nil then
+        Entry = Map['__default']
     end
     if type(Entry) == 'string' then
         return Entry, nil
@@ -619,7 +622,9 @@ function Library:ApplyGroupboxStyle(Groupbox)
     Padding = math.clamp(Padding, 0, 24)
     local TitleSize = tonumber(Library:GetSkinOption('GroupboxTitleSize')) or Library.FontSize
     local HeaderHeight = 20
-    if Accent == 'Header' or Accent == 'Divider' or Accent == 'AccentFade' then
+    if Accent == 'Divider' then
+        HeaderHeight = 26
+    elseif Accent == 'Header' or Accent == 'AccentFade' then
         HeaderHeight = 24
     end
     Groupbox.HeaderHeight = HeaderHeight
@@ -647,7 +652,7 @@ function Library:ApplyGroupboxStyle(Groupbox)
             if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
         elseif Accent == 'Divider' then
             Highlight.Visible = true
-            Highlight.Position = UDim2.new(0, 0, 0, 21)
+            Highlight.Position = UDim2.new(0, 0, 0, 25)
             Highlight.Size = UDim2.new(1, 0, 0, 1)
             Highlight.BackgroundColor3 = GetGroupboxDividerColor()
             if Data then Data.Properties.BackgroundColor3 = GetGroupboxDividerColor end
@@ -680,7 +685,7 @@ function Library:ApplyGroupboxStyle(Groupbox)
     end
     local IconOffset = 0
     if Groupbox.IconObject then
-        IconOffset = 16
+        IconOffset = 19
         Groupbox.IconObject.Position = UDim2.new(0, Padding, 0.5, 0)
         local IconColorOpt = Library:GetSkinOption('GroupboxIconColor')
         if IconColorOpt ~= nil then
@@ -1353,15 +1358,19 @@ Library.SkinDefaults = {
 Library:RegisterSkin('Default', Library.SkinDefaults)
 
 local CommonTabIcons = {
-    Main = { 'home', '⌂' };
+    Main = { 'house', '⌂' };
+    Home = { 'house', '⌂' };
     Combat = { 'crosshair', '◎' };
-    Ragebot = { 'target', '◉' };
+    Ragebot = { 'flame', '▲' };
+    ['Silent Aim'] = { 'crosshair', '◎' };
+    ['Anti Aim'] = { 'shield', '◇' };
+    FOV = { 'circle-dot', '○' };
     Triggerbot = { 'mouse-pointer', '➤' };
     Aimbot = { 'crosshair', '◎' };
     Visuals = { 'eye', '◉' };
     ESP = { 'eye', '◉' };
     World = { 'globe', '◎' };
-    Misc = { 'layers', '▤' };
+    Misc = { 'sliders-horizontal', '≡' };
     Skins = { 'palette', '◈' };
     Spoofer = { 'ghost', '◌' };
     Settings = { 'settings', '⚙' };
@@ -1381,7 +1390,10 @@ local CommonTabIcons = {
     Other = { 'box', '▣' };
     Teleport = { 'map-pin', '⌖' };
     Fun = { 'sparkles', '✦' };
+    Scripts = { 'code', '>_' };
+    Profile = { 'user', '◍' };
     General = { 'settings', '⚙' };
+    ['__default'] = { 'layout-grid', '▦' };
 }
 
 local CommonGroupboxIcons = {
@@ -1396,18 +1408,24 @@ local CommonGroupboxIcons = {
     Load = { 'download', '⇩' };
     Mobile = { 'smartphone', '▯' };
     Aimbot = { 'crosshair', '◎' };
-    Ragebot = { 'target', '◉' };
+    Ragebot = { 'flame', '▲' };
     Triggerbot = { 'mouse-pointer', '➤' };
+    ['Silent Aim'] = { 'crosshair', '◎' };
+    ['Anti Aim'] = { 'shield', '◇' };
+    FOV = { 'circle-dot', '○' };
     Visuals = { 'eye', '◉' };
     ['Visuals options'] = { 'eye', '◉' };
     Combat = { 'crosshair', '◎' };
-    Misc = { 'layers', '▤' };
+    Misc = { 'sliders-horizontal', '≡' };
     World = { 'globe', '◎' };
     Players = { 'users', '◍' };
+    Player = { 'user', '◍' };
+    Profile = { 'user', '◍' };
     Movement = { 'move', '✥' };
     Lighting = { 'sun', '☀' };
     Render = { 'monitor', '▣' };
     Exploits = { 'terminal', '>_' };
+    Scripts = { 'code', '>_' };
     Waypoints = { 'map-pin', '⌖' };
     Configs = { 'save', '▣' };
     Configuration = { 'save', '▣' };
@@ -1419,26 +1437,27 @@ local CommonGroupboxIcons = {
     ['UI Settings'] = { 'sliders-horizontal', '≡' };
     ['Sub Tabs'] = { 'list', '☰' };
     General = { 'settings', '⚙' };
+    ['__default'] = { 'box', '▣' };
 }
 
 Library:RegisterSkin('Modern', {
     Font = 'GothamMedium';
     FontColor = Color3.fromRGB(238, 242, 248);
-    MainColor = Color3.fromRGB(27, 30, 37);
-    BackgroundColor = Color3.fromRGB(15, 17, 21);
+    MainColor = Color3.fromRGB(31, 35, 44);
+    BackgroundColor = Color3.fromRGB(15, 17, 22);
     AccentColor = Color3.fromRGB(77, 141, 255);
-    OutlineColor = Color3.fromRGB(38, 42, 51);
+    OutlineColor = Color3.fromRGB(42, 46, 56);
     RiskColor = Color3.fromRGB(255, 92, 110);
     Roles = {
-        WindowColor = function() return Library.BackgroundColor:Lerp(Color3.new(0, 0, 0), 0.15) end;
+        WindowColor = function() return Library.BackgroundColor:Lerp(Color3.new(0, 0, 0), 0.2) end;
         SidebarColor = function() return Library.BackgroundColor end;
-        SidebarDividerColor = function() return Library.OutlineColor:Lerp(Library.BackgroundColor, 0.3) end;
+        SidebarDividerColor = function() return Library.OutlineColor:Lerp(Library.BackgroundColor, 0.35) end;
         TabBarColor = function() return Library.BackgroundColor end;
-        GroupboxColor = function() return Library.BackgroundColor:Lerp(Library.MainColor, 0.5) end;
-        PanelColor = function() return Library.BackgroundColor:Lerp(Color3.new(0, 0, 0), 0.15) end;
+        GroupboxColor = function() return Library.BackgroundColor:Lerp(Library.MainColor, 0.32) end;
+        PanelColor = function() return Library.BackgroundColor:Lerp(Color3.new(0, 0, 0), 0.2) end;
         TabButtonColor = function() return Library.BackgroundColor end;
-        TabHoverColor = function() return Library.BackgroundColor:Lerp(Library.MainColor, 0.45) end;
-        SidebarActiveColor = function() return Library.MainColor:Lerp(Library.FontColor, 0.07) end;
+        TabHoverColor = function() return Library.BackgroundColor:Lerp(Library.FontColor, 0.05) end;
+        SidebarActiveColor = function() return Library.BackgroundColor:Lerp(Library.FontColor, 0.1) end;
     };
     FontSize = 12;
     CornerRadius = 6;
@@ -1452,6 +1471,7 @@ Library:RegisterSkin('Modern', {
     TabButtonStyle = 'Pill';
     TabIndicator = false;
     SidebarTabCornerRadius = 6;
+    SidebarTabHeight = 28;
     SidebarFlush = true;
     SidebarDivider = true;
     SidebarInset = 6;
@@ -1474,11 +1494,11 @@ Library:RegisterSkin('Modern', {
     BrandFont = 'GothamBold';
     ActiveTabHeader = 'TopBar';
     ActiveTabHeaderAlign = 'Left';
-    ActiveTabHeaderInset = 8;
+    ActiveTabHeaderInset = 12;
     ActiveTabHeaderUppercase = true;
     ActiveTabHeaderFont = 'GothamBold';
     ActiveTabHeaderColor = 'FontColor';
-    ActiveTabHeaderIconColor = 'AccentColor';
+    ActiveTabHeaderIconColor = function() return Library.FontColor:Lerp(Library.BackgroundColor, 0.05) end;
     SearchPosition = 'TopBar';
     SearchPlaceholder = 'Search';
     SearchBackgroundColor = 'GroupboxColor';
@@ -1500,21 +1520,24 @@ Library:RegisterSkin('Modern', {
     TabUppercase = false;
     GroupboxUppercase = true;
     GroupboxAccent = 'Divider';
-    GroupboxPadding = 7;
+    GroupboxPadding = 8;
     GroupboxTitleSize = 12;
     GroupboxTitleFont = 'GothamBold';
-    GroupboxIconColor = 'AccentColor';
+    GroupboxIconColor = function() return Library.FontColor:Lerp(Library.BackgroundColor, 0.08) end;
     DropdownStyle = 'Inline';
     ToggleStyle = 'Switch';
     ToggleCornerRadius = 4;
+    ToggleOffColor = function() return Library.BackgroundColor:Lerp(Library.FontColor, 0.13) end;
+    ToggleKnobColor = function() return Library.FontColor:Lerp(Library.BackgroundColor, 0.6) end;
+    ToggleKnobOnColor = 'FontColor';
     SliderStyle = 'Slim';
     SliderTrackHeight = 3;
-    SliderTrackColor = function() return Library.MainColor:Lerp(Library.FontColor, 0.07) end;
+    SliderTrackColor = function() return Library.BackgroundColor:Lerp(Library.FontColor, 0.13) end;
     SliderKnob = true;
     SliderKnobColor = 'FontColor';
     SliderKnobSize = 8;
     SliderValueBadge = true;
-    SliderValueBadgeColor = function() return Library.MainColor:Lerp(Library.FontColor, 0.04) end;
+    SliderValueBadgeColor = function() return Library.BackgroundColor:Lerp(Library.FontColor, 0.11) end;
     SliderValueColor = 'FontColor';
 })
 
@@ -5701,7 +5724,7 @@ do
         local Boxes = {}
 
         for i = 1, ColumnsCount do
-            local Box = { Type = 'Groupbox' }
+            local Box = { Type = 'Groupbox'; ParentGroupbox = Groupbox }
 
             local BoxContainer = Library:Create('Frame', {
                 BackgroundTransparency = 1,
@@ -6456,6 +6479,9 @@ do
         });
         Library:AddToRegistry(Knob, {
             BackgroundColor3 = function()
+                if Toggle.Value and (Toggle.ControlStyle or Style) == 'ToggleSwitch' then
+                    return ResolveSkinColor(Library:GetSkinOption('ToggleKnobOnColor'), Library.FontColor)
+                end
                 return ResolveSkinColor(Library:GetSkinOption('ToggleKnobColor'), Library.FontColor)
             end
         })
@@ -6497,24 +6523,37 @@ do
             Library:AddToolTip(Info.Tooltip, ToggleRegion)
         end
 
+        local function GetToggleOffColor()
+            if Toggle.MainColor then
+                return Toggle.MainColor
+            end
+            return ResolveSkinColor(Library:GetSkinOption('ToggleOffColor'), Library.MainColor)
+        end
+        local function GetToggleKnobColor()
+            if Toggle.Value and (Toggle.ControlStyle or Style) == 'ToggleSwitch' then
+                return ResolveSkinColor(Library:GetSkinOption('ToggleKnobOnColor'), Library.FontColor)
+            end
+            return ResolveSkinColor(Library:GetSkinOption('ToggleKnobColor'), Library.FontColor)
+        end
         function Toggle:Display()
             local On = Toggle.Value and true or false
-            local MainColor = Toggle.MainColor or Library.MainColor
+            local OffColor = GetToggleOffColor()
             local AccentColor = Toggle.AccentColor or Library.AccentColor
-            ToggleInner.BackgroundColor3 = On and AccentColor or MainColor;
+            local DisplayStyle = Toggle.ControlStyle or Style
+            ToggleInner.BackgroundColor3 = On and AccentColor or OffColor;
             ToggleInner.BorderColor3 = On and Library:GetDarkerColor(AccentColor) or Library.OutlineColor;
 
             Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = function()
-                return On and (Toggle.AccentColor or Library.AccentColor) or (Toggle.MainColor or Library.MainColor)
+                return On and (Toggle.AccentColor or Library.AccentColor) or GetToggleOffColor()
             end;
             Library.RegistryMap[ToggleInner].Properties.BorderColor3 = function()
                 return On and Library:GetDarkerColor(Toggle.AccentColor or Library.AccentColor) or Library.OutlineColor
             end;
 
-            local DisplayStyle = Toggle.ControlStyle or Style
             CheckMark.Visible = DisplayStyle == 'Checkbox' and On or false
             Knob.Visible = DisplayStyle == 'ToggleSwitch'
             if DisplayStyle == 'ToggleSwitch' then
+                Knob.BackgroundColor3 = GetToggleKnobColor()
                 Knob.Size = UDim2.fromOffset(ControlHeight - 4, ControlHeight - 4)
                 TweenService:Create(Knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                     Position = UDim2.fromOffset(On and (ControlWidth - ControlHeight) or 2, 2)
@@ -8314,12 +8353,12 @@ do
             local Inline = Library:GetSkinOption('DropdownStyle', 'Default') == 'Inline'
             Dropdown.Inline = Inline
             if Inline then
-                DropdownRow.Size = UDim2.new(1, 0, 0, 20)
+                DropdownRow.Size = UDim2.new(1, 0, 0, 22)
                 DropdownLabel.Position = UDim2.new(0, 0, 0, 0)
-                DropdownLabel.Size = UDim2.new(0.42, 0, 1, 0)
+                DropdownLabel.Size = UDim2.new(0.44, 0, 1, 0)
                 DropdownLabel.TextYAlignment = Enum.TextYAlignment.Center
-                DropdownOuter.Position = UDim2.new(0.44, 2, 0, 0)
-                DropdownOuter.Size = UDim2.new(0.56, -6, 0, 20)
+                DropdownOuter.Position = UDim2.new(0.46, 0, 0, 1)
+                DropdownOuter.Size = UDim2.new(0.54, -2, 0, 20)
             else
                 DropdownRow.Size = UDim2.new(1, 0, 0, 33)
                 DropdownLabel.Position = UDim2.new(0, 0, 0, 0)
@@ -8380,6 +8419,7 @@ do
     function Funcs:AddDependencyBox()
         local Depbox = {
             Dependencies = {};
+            ParentGroupbox = self;
         };
 
         local Groupbox = self;
@@ -16531,7 +16571,7 @@ function Library:CreateWindow(...)
         })
         local SectionLabel = Library:CreateLabel({
             BackgroundTransparency = 1;
-            Position = UDim2.new(0, 12, 0, 4);
+            Position = UDim2.new(0, 7, 0, 4);
             Size = UDim2.new(1, -12, 0, 14);
             Text = tostring(SectionName):upper();
             TextSize = math.max(Library.FontSize - 3, 9);
@@ -17079,16 +17119,255 @@ function Library:CreateWindow(...)
         UpdateActiveTabHeader()
     end
 
+    local FilterRestore = {}
+
+    local function SearchMatches(Text, Filter)
+        if type(Text) ~= 'string' or Text == '' then
+            return false
+        end
+        return Text:lower():find(Filter, 1, true) ~= nil
+    end
+
+    local function BuildSearchIndex()
+        local Index = {}
+        for _, Component in next, Library.ComponentHandles or {} do
+            if Component and not Component.Destroyed then
+                local Groupbox = Component.Groupbox
+                local Texts = nil
+                local Text = Component.Text
+                if type(Text) == 'string' and Text ~= '' then
+                    Texts = { Text }
+                end
+                local Label = Component.Label
+                if Label and type(Label.Text) == 'string' and Label.Text ~= '' and Label.Text ~= Text then
+                    Texts = Texts or {}
+                    table.insert(Texts, Label.Text)
+                end
+                local Depth = 0
+                while Groupbox and Texts and Depth < 8 do
+                    local Entry = Index[Groupbox]
+                    if not Entry then
+                        Entry = {}
+                        Index[Groupbox] = Entry
+                    end
+                    for _, Value in next, Texts do
+                        table.insert(Entry, Value)
+                    end
+                    Groupbox = Groupbox.ParentGroupbox
+                    Depth = Depth + 1
+                end
+            end
+        end
+        return Index
+    end
+
+    local function SearchEntryMatches(Name, Object, Filter, Index)
+        if SearchMatches(Name, Filter) then
+            return true
+        end
+        if Object and Object.Label and SearchMatches(Object.Label.Text, Filter) then
+            return true
+        end
+        local Parts = Object and Index[Object]
+        if Parts then
+            for _, Text in next, Parts do
+                if SearchMatches(Text, Filter) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function GroupboxMatchesFilter(Groupbox, Filter, Index)
+        if not Groupbox then
+            return false
+        end
+        local Name = Groupbox.Name
+        if Name == nil then
+            Name = Groupbox.Label and Groupbox.Label.Text
+        end
+        return SearchEntryMatches(Name and tostring(Name) or '', Groupbox, Filter, Index)
+    end
+
+    local function TabboxMatchesFilter(Tabbox, Filter, Index)
+        if not Tabbox then
+            return false
+        end
+        if SearchMatches(Tabbox.Name and tostring(Tabbox.Name), Filter) then
+            return true
+        end
+        for _, BoxTab in next, Tabbox.Tabs or {} do
+            if GroupboxMatchesFilter(BoxTab, Filter, Index) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function TabMatchesContent(Tab, Filter, Index)
+        for _, Groupbox in next, Tab.Groupboxes or {} do
+            if GroupboxMatchesFilter(Groupbox, Filter, Index) then
+                return true
+            end
+        end
+        for _, SubTab in next, Tab.SubTabs or {} do
+            for _, Groupbox in next, SubTab.Groupboxes or {} do
+                if GroupboxMatchesFilter(Groupbox, Filter, Index) then
+                    return true
+                end
+            end
+            for _, Tabbox in next, SubTab.Tabboxes or {} do
+                if TabboxMatchesFilter(Tabbox, Filter, Index) then
+                    return true
+                end
+            end
+        end
+        for _, Tabbox in next, Tab.Tabboxes or {} do
+            if TabboxMatchesFilter(Tabbox, Filter, Index) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function RestoreFilteredObjects()
+        for Object, Prev in next, FilterRestore do
+            Object.Visible = Prev
+        end
+        for Object in next, FilterRestore do
+            FilterRestore[Object] = nil
+        end
+    end
+
+    local function SetFilteredHidden(Object, Hidden)
+        if not Object then
+            return
+        end
+        if Hidden then
+            if FilterRestore[Object] == nil then
+                FilterRestore[Object] = Object.Visible
+            end
+            if Object.Visible then
+                Object.Visible = false
+            end
+        elseif FilterRestore[Object] ~= nil then
+            Object.Visible = FilterRestore[Object]
+            FilterRestore[Object] = nil
+        end
+    end
+
+    local function FilterTabGroupboxes(Tab, Filter, Index, ShowAll)
+        for _, Groupbox in next, Tab.Groupboxes or {} do
+            if ShowAll then
+                SetFilteredHidden(Groupbox.Outer, false)
+            else
+                SetFilteredHidden(Groupbox.Outer, not GroupboxMatchesFilter(Groupbox, Filter, Index))
+            end
+        end
+        for _, SubTab in next, Tab.SubTabs or {} do
+            for _, Groupbox in next, SubTab.Groupboxes or {} do
+                if ShowAll then
+                    SetFilteredHidden(Groupbox.Outer, false)
+                else
+                    SetFilteredHidden(Groupbox.Outer, not GroupboxMatchesFilter(Groupbox, Filter, Index))
+                end
+            end
+            for _, Tabbox in next, SubTab.Tabboxes or {} do
+                if ShowAll then
+                    SetFilteredHidden(Tabbox.Frame, false)
+                else
+                    SetFilteredHidden(Tabbox.Frame, not TabboxMatchesFilter(Tabbox, Filter, Index))
+                end
+            end
+        end
+        for _, Tabbox in next, Tab.Tabboxes or {} do
+            if ShowAll then
+                SetFilteredHidden(Tabbox.Frame, false)
+            else
+                SetFilteredHidden(Tabbox.Frame, not TabboxMatchesFilter(Tabbox, Filter, Index))
+            end
+        end
+    end
+
     ApplyTabFilter = function(Text)
         local Filter = tostring(Text or ''):lower()
+        Filter = Filter:match('^%s*(.-)%s*$') or Filter
+        local PreviousFilter = Window.TabFilter or ''
         Window.TabFilter = Filter
+        local Ordered = {}
         for _, Tab in next, Window.Tabs do
-            local Match = Filter == '' or tostring(Tab.Name):lower():find(Filter, 1, true) ~= nil
-            if Tab.Button then
-                Tab.Button.Visible = Match
-            end
-            Tab.FilterMatch = Match
+            table.insert(Ordered, Tab)
         end
+        table.sort(Ordered, function(A, B)
+            local OA = A.CustomOrder or A.OrderIndex or 0
+            local OB = B.CustomOrder or B.OrderIndex or 0
+            if OA == OB then
+                return (A.OrderIndex or 0) < (B.OrderIndex or 0)
+            end
+            return OA < OB
+        end)
+
+        RestoreFilteredObjects()
+
+        local Index = Filter ~= '' and BuildSearchIndex() or nil
+        local Matching = {}
+        local MatchingSet = {}
+        for _, Tab in next, Ordered do
+            local NameMatch = Filter ~= '' and SearchMatches(Tab.Name, Filter)
+            local Match = Filter == '' or NameMatch or TabMatchesContent(Tab, Filter, Index)
+            Tab.FilterMatch = Match
+            Tab.FilterNameMatch = NameMatch
+            if Match then
+                table.insert(Matching, Tab)
+                MatchingSet[Tab] = true
+            end
+        end
+
+        local HasMatches = #Matching > 0
+        local Filtering = Filter ~= '' and HasMatches
+        for _, Tab in next, Ordered do
+            local Visible = (not Filtering) or MatchingSet[Tab] == true
+            if Tab.Button and Tab.Button.Visible ~= Visible then
+                Tab.Button.Visible = Visible
+            end
+        end
+        if Filtering then
+            for _, Tab in next, Ordered do
+                FilterTabGroupboxes(Tab, Filter, Index, Tab.FilterNameMatch == true)
+            end
+        end
+
+        local ActiveTab = FindActiveTab()
+        if Filter ~= '' then
+            if Window.PreFilterTab == nil then
+                Window.PreFilterTab = ActiveTab
+            end
+            if HasMatches then
+                if not (ActiveTab and MatchingSet[ActiveTab]) then
+                    local Target = Matching[1]
+                    if Target and Target.ShowTab then
+                        Window.FilterAutoTab = Target
+                        Target:ShowTab()
+                    end
+                elseif Window.FilterAutoTab and ActiveTab ~= Window.FilterAutoTab then
+                    Window.FilterAutoTab = nil
+                end
+            else
+                Window.FilterAutoTab = nil
+            end
+        elseif PreviousFilter ~= '' then
+            local Restore = Window.PreFilterTab
+            local AutoTab = Window.FilterAutoTab
+            Window.PreFilterTab = nil
+            Window.FilterAutoTab = nil
+            if Restore and Restore.ShowTab and Window.Tabs[Restore.Name] == Restore and ActiveTab ~= Restore then
+                if AutoTab == nil or ActiveTab == AutoTab then
+                    Restore:ShowTab()
+                end
+            end
+        end
+
         RefreshSidebarSections()
         ApplyTabOverflow()
         return Window
@@ -17354,7 +17633,8 @@ function Library:CreateWindow(...)
                 TabButtonLabel.Text = DisplayName
             end
             if Sidebar then
-                TabButton.Size = UDim2.new(1, 0, 0, 32)
+                local TabHeight = tonumber(Library:GetSkinOption('SidebarTabHeight', 32)) or 32
+                TabButton.Size = UDim2.new(1, 0, 0, math.clamp(TabHeight, 20, 48))
                 TabButton:SetAttribute('LibraryTabNoBorder', true)
                 TabButton.BorderSizePixel = 0
                 TabButton:SetAttribute('NoCorner', nil)

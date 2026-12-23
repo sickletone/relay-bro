@@ -32,14 +32,14 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Skins restyle the whole UI: FontColor, MainColor, BackgroundColor, AccentColor, OutlineColor, RiskColor, WindowColor, TabBarColor, SidebarColor, SidebarDividerColor, GroupboxColor, PanelColor, TabButtonColor, TabHoverColor, TabActiveColor, SidebarActiveColor. Roles can be Color3 values or functions of Library colors, so theme changes also update the skin.
 -- Skin style keys: Font, FontSize, CornerRadius, WindowCornerRadius, Outlines, PanelAccent, Gradients, TabLayout, TabSidebarWidth, TabPadding, TabButtonStyle, SidebarTabCornerRadius, WindowTransparency, ApplyToWindows.
 -- Skin chrome keys: TopBarHeight, TopBarDivider, ShowTitle, ShowMapName, BrandText, BrandIcon, BrandFallback, BrandPosition ("TopLeft" or "Sidebar"), BrandColor, BrandIconColor, BrandSize, BrandIconSize, BrandFont, TopBrandInset.
--- Skin sidebar keys: SidebarFlush, SidebarColor, SidebarDivider, SidebarDividerColor, SidebarInset, SidebarBrandHeight, SidebarBrandInset, SidebarSearchInset, SidebarSections ({ MAIN = { "Combat", "Visuals" } }).
+-- Skin sidebar keys: SidebarFlush, SidebarColor, SidebarDivider, SidebarDividerColor, SidebarInset, SidebarBrandHeight, SidebarBrandInset, SidebarSearchInset, SidebarTabHeight, SidebarSections ({ MAIN = { "Combat", "Visuals" } }).
 -- Skin profile keys: SidebarProfile, SidebarProfileHeight, SidebarProfileInset, ProfileDisplayName, ProfileUsername, ProfileAvatar, ProfileNameFont, ProfileBadge, ProfileBadgeIcon, ProfileBadgeColor.
 -- Skin header keys: ActiveTabHeader ("TopBar" or "Content"), ActiveTabHeaderUppercase, ActiveTabHeaderAlign ("Center" or "Left"), ActiveTabHeaderInset, ActiveTabHeaderFont, ActiveTabHeaderColor, ActiveTabHeaderIconColor, SearchPosition ("TopBar" or "Sidebar"), SearchPlaceholder, SearchBackgroundColor, TopSearchWidth, TopSearchHeight, TopSearchRight, TopSearchCornerRadius, ContentHeaderInset, ContentHeaderHeight, ContentHeaderCornerRadius.
--- Skin icon and label keys: TabIcons ({ Combat = { "crosshair", "◎" } }), GroupboxIcons, TabUppercase, GroupboxUppercase, GroupboxAccent ("Top", "Header", "Divider", "AccentFade" or "None"), GroupboxPadding, GroupboxCornerRadius, GroupboxTitleSize, GroupboxTitleFont, GroupboxIconColor.
--- Skin control keys: ToggleStyle ("Default", "Checkbox" or "Switch"), ToggleCornerRadius, ToggleKnobColor, CheckmarkColor, DropdownStyle ("Default" or "Inline"), SliderStyle ("Default" or "Slim"), SliderTrackHeight, SliderTrackColor, SliderKnob, SliderKnobColor, SliderKnobSize, SliderValueBadge, SliderValueBadgeColor, SliderValueColor.
+-- Skin icon and label keys: TabIcons ({ Combat = { "crosshair", "◎" } }), GroupboxIcons, TabUppercase, GroupboxUppercase, GroupboxAccent ("Top", "Header", "Divider", "AccentFade" or "None"), GroupboxPadding, GroupboxCornerRadius, GroupboxTitleSize, GroupboxTitleFont, GroupboxIconColor. Unmatched tabs and groupboxes use the __default entry of TabIcons and GroupboxIcons.
+-- Skin control keys: ToggleStyle ("Default", "Checkbox" or "Switch"), ToggleCornerRadius, ToggleOffColor, ToggleKnobColor, ToggleKnobOnColor, CheckmarkColor, DropdownStyle ("Default" or "Inline"), SliderStyle ("Default" or "Slim"), SliderTrackHeight, SliderTrackColor, SliderKnob, SliderKnobColor, SliderKnobSize, SliderValueBadge, SliderValueBadgeColor, SliderValueColor.
 -- Skin tab color keys: TabIndicator, TabIndicatorSide ("Top" or "Bottom"), TabTextActiveColor, TabTextInactiveColor, TabIconActiveColor, TabIconInactiveColor.
 -- Window chrome handles: Window.Chrome.TopBrand, TopBrandIcon, TopBrandLabel, SidebarHeader, SidebarBrand, SidebarBrandIcon, SidebarBrandLabel, SidebarSearch, SidebarSearchInput, SidebarProfile, SidebarProfileDivider, SidebarProfileAvatar, SidebarProfileImage, SidebarProfileName, SidebarProfileBadge, SidebarProfileTag, TopSearch, TopSearchInput, TopTabHeader, TopTabHeaderIcon, TopTabHeaderLabel, ContentHeader, ContentHeaderIcon, ContentHeaderLabel, HeaderDivider.
--- Window search filter: Window:SetTabFilter(Text), Window:GetTabFilter(). Window chrome refresh: Window:ApplyChrome().
+-- Window search filter: Window:SetTabFilter(Text), Window:GetTabFilter(). The search matches tab names, groupbox titles and control labels, opens the first matching tab, filters groupboxes in that tab, and keeps all tabs visible when nothing matches. Clearing the search restores the previous tab. Window chrome refresh: Window:ApplyChrome().
 -- Skin callbacks: OnApply(Skin, Library, Name), OnWindow(Window, Skin), OnTab(Tab, Skin), OnGroupbox(Groupbox, Skin), OnComponent(Component, Skin).
 -- Custom hooks: Library:AddStyleHook(function(Object, Kind, Extra) end) and Library:RemoveStyleHook(Hook). Kind is "Window", "Tab", "Groupbox" or "Component".
 -- Example: Library:ApplySkin({ MainColor = Color3.fromRGB(20, 20, 20), BackgroundColor = Color3.fromRGB(12, 12, 12), AccentColor = Color3.fromRGB(120, 200, 255), CornerRadius = 8, Outlines = false, TabLayout = "LeftSidebar", TabButtonStyle = "Pill", WindowColor = Color3.fromRGB(16, 16, 16), GroupboxColor = Color3.fromRGB(24, 24, 24) })
@@ -77,7 +77,7 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- You can also pass a component handle to Library:AddIcon(Component, "star", { Fallback = "★" }).
 --
 -- Windows, tabs, sub tabs, tabbox tabs, groupboxes, modals, panels, sections, mini windows, floating windows, indicators and widgets accept icons.
--- local Window = Library:CreateWindow({ Title = "Menu", Icon = "home", IconFallback = "⌂", IconColor = Color3.fromRGB(255, 255, 255) })
+-- local Window = Library:CreateWindow({ Title = "Menu", Icon = "house", IconFallback = "⌂", IconColor = Color3.fromRGB(255, 255, 255) })
 -- Window:SetIcon("settings", "⚙")
 -- Window:SetIconColor(Color3.fromRGB(255, 167, 217))
 -- Window:RemoveIcon()
@@ -92,11 +92,11 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Groupbox:RemoveIcon()
 -- local Tabbox = Tab:AddRightTabbox({ Name = "Options" })
 -- local BoxTab = Tabbox:AddTab("General", "list", "≡")
--- local Modal = Library:CreateModal({ Title = "Confirm", Icon = "alert-triangle", IconFallback = "⚠" })
+-- local Modal = Library:CreateModal({ Title = "Confirm", Icon = "triangle-alert", IconFallback = "⚠" })
 -- Modal:SetIcon("info", "ⓘ")
 -- local Section = Library:CreateSection({ Title = "Section", Icon = "move", IconFallback = "⠿", IconColor = Color3.fromRGB(255, 255, 255) })
 -- Section:SetIcon("star", "★")
--- local Panel = Library:CreateFloatingWindow({ Title = "Panel", Icon = "sliders", IconFallback = "≡" })
+-- local Panel = Library:CreateFloatingWindow({ Title = "Panel", Icon = "sliders-vertical", IconFallback = "≡" })
 -- Panel:SetIcon("settings", "⚙")
 --
 -- Every component accepts Icon, IconFallback, IconColor and IconSize in its Info table.
@@ -421,8 +421,9 @@ LeftGroupBox:AddButton({
 
 -- Indicators and labels
 -- These widgets sit on the screen. Show, hide, move, and restyle them from any script.
+-- All on-screen widgets in this example start hidden. Only the Mobile Buttons and the Watermark are on by default.
 
--- A static indicator pinned to the top right corner. It stays forever.
+-- A static indicator pinned to the top right corner. It stays forever once shown.
 local ReadyIndicator = Library:CreateIndicator({
 	Shape = "Pill",
 	Text = "Ready",
@@ -431,6 +432,7 @@ local ReadyIndicator = Library:CreateIndicator({
 	Duration = 0, -- 0 or nil means it stays on screen forever
 	Enter = "SlideDown",
 	Exit = "SlideUp",
+	Visible = false,
 })
 
 -- A floating indicator. Drag it anywhere on the screen.
@@ -439,6 +441,7 @@ local FloatingIndicator = Library:CreateFloatingIndicator({
 	Text = "Floating indicator",
 	Position = UDim2.fromOffset(720, 120),
 	Icon = "move",
+	Visible = false,
 	OnClick = function(Indicator)
 		Indicator:SetText("Clicked!")
 	end,
@@ -450,6 +453,7 @@ local StaticLabel = Library:CreateStaticLabel({
 	Anchor = "BottomLeft",
 	Offset = Vector2.new(12, -12),
 	Accent = false,
+	Visible = false,
 })
 
 -- A floating label. Drag it anywhere. Title and Value are optional.
@@ -459,6 +463,7 @@ local FloatingLabel = Library:CreateFloatingLabel({
 	Value = "stable",
 	Position = UDim2.fromOffset(720, 160),
 	AccentSide = "Left",
+	Visible = false,
 })
 
 -- Custom buttons can be added to a label. They run a callback when tapped.
@@ -485,8 +490,9 @@ local SavedIndicator = Library:CreateIndicator({
 -- An on-screen button that opens the mini window.
 local ScreenButton = Library:CreateOnScreenButton({
 	Text = "Mini window",
-	Icon = "window",
+	Icon = "app-window",
 	Position = UDim2.fromOffset(720, 210),
+	Visible = false,
 	OnClick = function()
 		MiniWindow:Toggle()
 	end,
@@ -498,6 +504,7 @@ local ToggleButton = Library:CreateOnScreenButton({
 	Position = UDim2.fromOffset(720, 248),
 	ToggleMode = true,
 	Active = false,
+	Visible = false,
 	OnToggle = function(Active)
 		print("[cb] On-screen button toggled:", Active)
 	end,
