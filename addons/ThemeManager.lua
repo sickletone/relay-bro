@@ -74,6 +74,7 @@ local ThemeManager = {} do
 	end
 
 	function ThemeManager:ThemeUpdate()
+		if self.Syncing then return end
 		-- This allows us to force apply themes without loading the themes tab :)
 		local options = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor", "RiskColor" }
 		self.Library.ThemeGradients = self.Library.ThemeGradients or {}
@@ -91,6 +92,28 @@ local ThemeManager = {} do
 
 		self.Library.AccentColorDark = self.Library:GetDarkerColor(self.Library.AccentColor);
 		self.Library:UpdateColorsUsingRegistry()
+	end
+
+	function ThemeManager:SyncFromLibrary()
+		if not self.Library then return end
+		self.Syncing = true
+		local fields = { "FontColor", "MainColor", "AccentColor", "BackgroundColor", "OutlineColor", "RiskColor" }
+		for _, field in next, fields do
+			local Picker = Options and Options[field]
+			local Color = self.Library[field]
+			if Picker and typeof(Color) == 'Color3' then
+				if Picker.SetMode then Picker:SetMode('Solid') end
+				if Picker.SetValueRGB then Picker:SetValueRGB(Color) end
+			end
+		end
+		if Options and Options.ThemeManager_UIFont then
+			local FontName = tostring(self.Library.FontName or (self.Library.Font and self.Library.Font.Name) or '')
+			if FontName ~= '' then
+				pcall(function() Options.ThemeManager_UIFont:SetValue(FontName) end)
+			end
+		end
+		self.Syncing = false
+		self:ThemeUpdate()
 	end
 
 	function ThemeManager:LoadDefault()		

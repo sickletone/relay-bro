@@ -110,6 +110,7 @@ local Library = {
     ActiveSkin = 'Default';
     ActiveSkinConfig = nil;
     SkinColors = {};
+    SkinRoles = nil;
     SkinDefaults = nil;
     StyleHooks = {};
     ComponentHandles = {};
@@ -507,7 +508,10 @@ local RoleColorAliases = {
     TabButtonColor = 'BackgroundColor';
 }
 
-local RoleColorKeys = { 'WindowColor', 'TabBarColor', 'GroupboxColor', 'PanelColor', 'TabButtonColor', 'TabHoverColor', 'TabActiveColor', 'SidebarActiveColor' }
+local RoleColorKeys = { 'WindowColor', 'TabBarColor', 'SidebarColor', 'SidebarDividerColor', 'GroupboxColor', 'PanelColor', 'TabButtonColor', 'TabHoverColor', 'TabActiveColor', 'SidebarActiveColor' }
+
+RoleColorAliases.SidebarColor = 'BackgroundColor'
+RoleColorAliases.SidebarDividerColor = 'OutlineColor'
 
 local function GetRoleColor(Role)
     local Alias = RoleColorAliases[Role]
@@ -678,6 +682,16 @@ function Library:ApplyGroupboxStyle(Groupbox)
     if Groupbox.IconObject then
         IconOffset = 16
         Groupbox.IconObject.Position = UDim2.new(0, Padding, 0.5, 0)
+        local IconColorOpt = Library:GetSkinOption('GroupboxIconColor')
+        if IconColorOpt ~= nil then
+            local IconData = Library.RegistryMap[Groupbox.IconObject]
+            if IconData then
+                IconData.Properties.TextColor3 = function()
+                    return ResolveSkinColor(Library:GetSkinOption('GroupboxIconColor'), Library.FontColor)
+                end
+            end
+            Groupbox.IconObject.TextColor3 = ResolveSkinColor(IconColorOpt, Library.FontColor)
+        end
     end
     local Label = Groupbox.Label
     if Label then
@@ -691,8 +705,17 @@ function Library:ApplyGroupboxStyle(Groupbox)
         if Label.TextSize ~= TitleSize then
             Label.TextSize = TitleSize
         end
-        Label.Position = UDim2.new(0, Padding + IconOffset, 0, 2)
-        Label.Size = UDim2.new(1, -(Padding * 2 + IconOffset), 0, 18)
+        local TitleFontName = Library:GetSkinOption('GroupboxTitleFont')
+        Label.Font = type(TitleFontName) == 'string' and ResolveFont(TitleFontName) or Library.Font
+        if Accent == 'Top' then
+            Label.Position = UDim2.new(0, Padding + IconOffset, 0, 2)
+            Label.Size = UDim2.new(1, -(Padding * 2 + IconOffset), 0, 18)
+        else
+            Label.TextXAlignment = Enum.TextXAlignment.Left
+            Label.TextYAlignment = Enum.TextYAlignment.Center
+            Label.Position = UDim2.new(0, Padding + IconOffset, 0, 0)
+            Label.Size = UDim2.new(1, -(Padding * 2 + IconOffset), 0, HeaderHeight)
+        end
     end
     local Container = Groupbox.Container
     if Container then
@@ -774,6 +797,26 @@ local function NormalizeTabButtonStyle(Style)
         return 'Flat'
     end
     return nil
+end
+
+function Library:ApplySkinRoleColors()
+    local Roles = Library.SkinRoles
+    if type(Roles) ~= 'table' then
+        return
+    end
+    Library.SkinColors = Library.SkinColors or {}
+    for Key, Color in next, Roles do
+        if type(Color) == 'function' then
+            local Success, Resolved = pcall(Color, Library)
+            Color = Success and Resolved or nil
+        elseif typeof(Color) == 'string' then
+            Color = Library[Color]
+        end
+        if typeof(Color) == 'Color3' then
+            Library.SkinColors[Key] = Color
+            Library[Key] = Color
+        end
+    end
 end
 
 function Library:SetCustomization(Config)
@@ -1074,18 +1117,19 @@ function Library:ApplySkin(SkinOrName)
             end
         end
     end
-    if DefinesPalette or Skin.ResetColors == true then
+    if DefinesPalette or Skin.ResetColors == true or Skin.Roles ~= nil then
         Library.SkinColors = {}
         for _, Key in next, RoleColorKeys do
             Library[Key] = nil
         end
     end
+    Library.SkinRoles = Skin.Roles or Skin.ColorRoles
 
     local SkipKeys = {
         OnApply = true; OnWindow = true; OnComponent = true; OnTab = true; OnGroupbox = true;
         TabLayout = true; TabStyle = true; TabPosition = true; TabSidebarWidth = true;
         TabPadding = true; TabButtonStyle = true; ApplyToWindows = true; WindowTransparency = true;
-        ResetColors = true; Name = true;
+        ResetColors = true; Name = true; Roles = true; ColorRoles = true;
     }
     local Config = {}
     for Key, Value in next, Skin do
@@ -1366,6 +1410,7 @@ local CommonGroupboxIcons = {
     Exploits = { 'terminal', '>_' };
     Waypoints = { 'map-pin', '⌖' };
     Configs = { 'save', '▣' };
+    Configuration = { 'save', '▣' };
     Settings = { 'settings', '⚙' };
     Keybinds = { 'keyboard', '⌨' };
     Themes = { 'palette', '◈' };
@@ -1376,7 +1421,7 @@ local CommonGroupboxIcons = {
     General = { 'settings', '⚙' };
 }
 
-Library:RegisterSkin('Aurora', {
+Library:RegisterSkin('Modern', {
     Font = 'GothamMedium';
     FontColor = Color3.fromRGB(238, 242, 248);
     MainColor = Color3.fromRGB(27, 30, 37);
@@ -1384,16 +1429,18 @@ Library:RegisterSkin('Aurora', {
     AccentColor = Color3.fromRGB(77, 141, 255);
     OutlineColor = Color3.fromRGB(38, 42, 51);
     RiskColor = Color3.fromRGB(255, 92, 110);
-    WindowColor = Color3.fromRGB(13, 15, 19);
-    SidebarColor = Color3.fromRGB(15, 17, 21);
-    SidebarDividerColor = Color3.fromRGB(32, 36, 44);
-    TabBarColor = Color3.fromRGB(15, 17, 21);
-    GroupboxColor = Color3.fromRGB(21, 23, 28);
-    PanelColor = Color3.fromRGB(13, 15, 19);
-    TabButtonColor = Color3.fromRGB(15, 17, 21);
-    TabHoverColor = Color3.fromRGB(26, 29, 36);
-    SidebarActiveColor = Color3.fromRGB(39, 43, 53);
-    FontSize = 13;
+    Roles = {
+        WindowColor = function() return Library.BackgroundColor:Lerp(Color3.new(0, 0, 0), 0.15) end;
+        SidebarColor = function() return Library.BackgroundColor end;
+        SidebarDividerColor = function() return Library.OutlineColor:Lerp(Library.BackgroundColor, 0.3) end;
+        TabBarColor = function() return Library.BackgroundColor end;
+        GroupboxColor = function() return Library.BackgroundColor:Lerp(Library.MainColor, 0.5) end;
+        PanelColor = function() return Library.BackgroundColor:Lerp(Color3.new(0, 0, 0), 0.15) end;
+        TabButtonColor = function() return Library.BackgroundColor end;
+        TabHoverColor = function() return Library.BackgroundColor:Lerp(Library.MainColor, 0.45) end;
+        SidebarActiveColor = function() return Library.MainColor:Lerp(Library.FontColor, 0.07) end;
+    };
+    FontSize = 12;
     CornerRadius = 6;
     GroupboxCornerRadius = 8;
     WindowCornerRadius = 10;
@@ -1410,182 +1457,65 @@ Library:RegisterSkin('Aurora', {
     SidebarInset = 6;
     SidebarBrandHeight = 44;
     SidebarBrandInset = 14;
+    SidebarProfile = true;
+    SidebarProfileHeight = 44;
+    ProfileNameFont = 'GothamBold';
     TopBarHeight = 44;
+    TopBarDivider = true;
     ShowTitle = false;
     ShowMapName = false;
     BrandPosition = 'Sidebar';
     BrandText = 'AURORA';
-    BrandIcon = 'star';
+    BrandIcon = 'sparkle';
     BrandFallback = '✦';
-    BrandColor = Color3.fromRGB(240, 245, 252);
-    BrandIconColor = Color3.fromRGB(240, 245, 252);
+    BrandColor = 'FontColor';
+    BrandIconColor = 'FontColor';
     BrandSize = 14;
     BrandFont = 'GothamBold';
     ActiveTabHeader = 'TopBar';
     ActiveTabHeaderAlign = 'Left';
-    ActiveTabHeaderInset = 14;
+    ActiveTabHeaderInset = 8;
     ActiveTabHeaderUppercase = true;
+    ActiveTabHeaderFont = 'GothamBold';
+    ActiveTabHeaderColor = 'FontColor';
+    ActiveTabHeaderIconColor = 'AccentColor';
     SearchPosition = 'TopBar';
     SearchPlaceholder = 'Search';
+    SearchBackgroundColor = 'GroupboxColor';
     TopSearchWidth = 112;
     TopSearchHeight = 26;
     TopSearchRight = 12;
+    TopSearchCornerRadius = 8;
     SidebarSections = {
         MAIN = { 'Combat', 'Visuals', 'World', 'Main' };
-        UTILITY = { 'Misc', 'Skins', 'Spoofer', 'Components', 'UI Settings', 'Sub Tabs', 'Keybinds', 'Themes' };
-        SYSTEM = { 'Settings', 'Configs', 'Players', 'Player', 'Movement', 'Render', 'Lighting', 'Exploits', 'Waypoints', 'ESP', 'General', 'Other', 'Teleport', 'Fun' };
+        UTILITY = { 'Misc', 'Skins', 'Spoofer', 'Components', 'Sub Tabs', 'Keybinds' };
+        SYSTEM = { 'Settings', 'Configs', 'UI Settings', 'Themes', 'Players', 'Player', 'Movement', 'Render', 'Lighting', 'Exploits', 'Waypoints', 'ESP', 'General', 'Other', 'Teleport', 'Fun' };
     };
     TabIcons = CommonTabIcons;
     GroupboxIcons = CommonGroupboxIcons;
-    TabTextActiveColor = Color3.fromRGB(240, 245, 255);
-    TabTextInactiveColor = Color3.fromRGB(125, 139, 160);
-    TabIconActiveColor = Color3.fromRGB(235, 241, 255);
-    TabIconInactiveColor = Color3.fromRGB(105, 120, 142);
+    TabTextActiveColor = 'FontColor';
+    TabTextInactiveColor = function() return Library.FontColor:Lerp(Library.BackgroundColor, 0.42) end;
+    TabIconActiveColor = 'AccentColor';
+    TabIconInactiveColor = function() return Library.FontColor:Lerp(Library.BackgroundColor, 0.55) end;
     TabUppercase = false;
     GroupboxUppercase = true;
     GroupboxAccent = 'Divider';
-    GroupboxPadding = 6;
-    GroupboxTitleSize = 13;
+    GroupboxPadding = 7;
+    GroupboxTitleSize = 12;
+    GroupboxTitleFont = 'GothamBold';
+    GroupboxIconColor = 'AccentColor';
     DropdownStyle = 'Inline';
     ToggleStyle = 'Switch';
     ToggleCornerRadius = 4;
     SliderStyle = 'Slim';
-    SliderTrackHeight = 4;
-    SliderTrackColor = Color3.fromRGB(44, 48, 58);
-    SliderKnob = true;
-    SliderKnobColor = Color3.fromRGB(244, 247, 252);
-    SliderValueBadge = true;
-    SliderValueBadgeColor = Color3.fromRGB(32, 36, 44);
-})
-
-Library:RegisterSkin('Lured', {
-    Font = 'GothamMedium';
-    FontColor = Color3.fromRGB(243, 238, 252);
-    MainColor = Color3.fromRGB(34, 32, 43);
-    BackgroundColor = Color3.fromRGB(20, 19, 24);
-    AccentColor = Color3.fromRGB(148, 115, 255);
-    OutlineColor = Color3.fromRGB(43, 40, 53);
-    RiskColor = Color3.fromRGB(255, 92, 122);
-    WindowColor = Color3.fromRGB(20, 19, 24);
-    SidebarColor = Color3.fromRGB(17, 16, 21);
-    SidebarDividerColor = Color3.fromRGB(33, 30, 41);
-    TabBarColor = Color3.fromRGB(17, 16, 21);
-    GroupboxColor = Color3.fromRGB(28, 27, 33);
-    PanelColor = Color3.fromRGB(20, 19, 24);
-    TabButtonColor = Color3.fromRGB(17, 16, 21);
-    TabHoverColor = Color3.fromRGB(28, 25, 37);
-    SidebarActiveColor = Color3.fromRGB(42, 35, 66);
-    FontSize = 13;
-    CornerRadius = 6;
-    GroupboxCornerRadius = 8;
-    WindowCornerRadius = 12;
-    Outlines = true;
-    PanelAccent = false;
-    TabLayout = 'LeftSidebar';
-    TabSidebarWidth = 148;
-    TabPadding = 2;
-    TabButtonStyle = 'Pill';
-    TabIndicator = false;
-    SidebarTabCornerRadius = 8;
-    SidebarFlush = true;
-    SidebarDivider = true;
-    SidebarInset = 10;
-    SidebarBrandHeight = 38;
-    SidebarBrandInset = 12;
-    SidebarSearchInset = 10;
-    TopBarHeight = 0;
-    ShowTitle = false;
-    ShowMapName = false;
-    BrandPosition = 'Sidebar';
-    BrandText = 'Lured.lua';
-    BrandIcon = 'zap';
-    BrandFallback = '⚡';
-    BrandColor = Color3.fromRGB(248, 245, 255);
-    BrandIconColor = Color3.fromRGB(178, 150, 255);
-    BrandSize = 15;
-    BrandFont = 'GothamBold';
-    SearchPosition = 'Sidebar';
-    SearchPlaceholder = 'Search...';
-    ActiveTabHeader = 'Content';
-    ActiveTabHeaderUppercase = false;
-    ContentHeaderInset = 8;
-    ContentHeaderCornerRadius = 6;
-    TabIcons = CommonTabIcons;
-    TabTextActiveColor = Color3.fromRGB(246, 243, 255);
-    TabTextInactiveColor = Color3.fromRGB(148, 140, 170);
-    TabIconActiveColor = Color3.fromRGB(238, 232, 255);
-    TabIconInactiveColor = Color3.fromRGB(126, 118, 148);
-    TabUppercase = false;
-    GroupboxUppercase = false;
-    GroupboxAccent = 'AccentFade';
-    GroupboxPadding = 6;
-    GroupboxTitleSize = 13;
-    ToggleStyle = 'Checkbox';
-    ToggleCornerRadius = 4;
-    CheckmarkColor = Color3.fromRGB(255, 255, 255);
-    SliderStyle = 'Slim';
-    SliderTrackHeight = 4;
-    SliderTrackColor = Color3.fromRGB(48, 44, 60);
-    SliderKnob = true;
-    SliderKnobColor = Color3.fromRGB(255, 255, 255);
-    SliderValueBadge = false;
-})
-
-Library:RegisterSkin('Serotonin', {
-    Font = 'GothamMedium';
-    FontColor = Color3.fromRGB(236, 240, 244);
-    MainColor = Color3.fromRGB(32, 38, 48);
-    BackgroundColor = Color3.fromRGB(17, 21, 27);
-    AccentColor = Color3.fromRGB(45, 212, 191);
-    OutlineColor = Color3.fromRGB(46, 52, 61);
-    RiskColor = Color3.fromRGB(255, 92, 92);
-    WindowColor = Color3.fromRGB(24, 28, 36);
-    TabBarColor = Color3.fromRGB(17, 21, 27);
-    GroupboxColor = Color3.fromRGB(17, 21, 27);
-    PanelColor = Color3.fromRGB(24, 28, 36);
-    TabButtonColor = Color3.fromRGB(28, 33, 42);
-    TabHoverColor = Color3.fromRGB(40, 47, 58);
-    SidebarActiveColor = Color3.fromRGB(40, 47, 58);
-    FontSize = 12;
-    CornerRadius = 0;
-    GroupboxCornerRadius = 0;
-    WindowCornerRadius = 0;
-    Outlines = true;
-    PanelAccent = false;
-    TabLayout = 'Left';
-    TabSidebarWidth = 110;
-    TabPadding = 1;
-    TabButtonStyle = 'Default';
-    TabIndicator = true;
-    TabIndicatorSide = 'Bottom';
-    TopBarHeight = 28;
-    ShowTitle = false;
-    ShowMapName = false;
-    BrandPosition = 'TopLeft';
-    BrandText = 'Serotonin';
-    BrandIcon = 'leaf';
-    BrandFallback = '❧';
-    BrandColor = Color3.fromRGB(240, 247, 245);
-    BrandIconColor = Color3.fromRGB(45, 212, 191);
-    BrandSize = 13;
-    BrandIconSize = 13;
-    BrandFont = 'GothamBold';
-    TopBrandInset = 10;
-    TabTextActiveColor = Color3.fromRGB(245, 247, 250);
-    TabTextInactiveColor = Color3.fromRGB(185, 185, 185);
-    TabUppercase = false;
-    GroupboxUppercase = false;
-    GroupboxAccent = 'Header';
-    GroupboxPadding = 6;
-    GroupboxTitleSize = 13;
-    ToggleStyle = 'Checkbox';
-    ToggleCornerRadius = 2;
-    CheckmarkColor = Color3.fromRGB(255, 255, 255);
-    SliderStyle = 'Slim';
     SliderTrackHeight = 3;
-    SliderTrackColor = Color3.fromRGB(12, 16, 22);
-    SliderKnob = false;
-    SliderValueBadge = false;
+    SliderTrackColor = function() return Library.MainColor:Lerp(Library.FontColor, 0.07) end;
+    SliderKnob = true;
+    SliderKnobColor = 'FontColor';
+    SliderKnobSize = 8;
+    SliderValueBadge = true;
+    SliderValueBadgeColor = function() return Library.MainColor:Lerp(Library.FontColor, 0.04) end;
+    SliderValueColor = 'FontColor';
 })
 
 function Library:CreateCustomGui(Config)
@@ -2924,6 +2854,7 @@ local GradientableStrokeProperties = {
 function Library:UpdateColorsUsingRegistry()
     Library.ThemeGradients = Library.ThemeGradients or {}
     Library.ThemeGradientObjects = Library.ThemeGradientObjects or {}
+    Library:ApplySkinRoleColors()
 
     for Idx, Object in next, Library.Registry do
         for Property, ColorIdx in next, Object.Properties do
@@ -5968,11 +5899,12 @@ do
                 ZIndex = 6;
                 Parent = Outer;
             });
-            local Label = Library:CreateLabel({
+            local         Label = Library:CreateLabel({
                 Position = UDim2.fromOffset(0, 0);
                 Size = UDim2.new(1, -(Button.Popup and 22 or 0), 1, 0);
                 TextSize = Library.FontSize;
                 Text = Button.Text;
+                TextTruncate = Enum.TextTruncate.AtEnd;
                 ZIndex = 6;
                 Parent = Inner;
             });
@@ -6141,8 +6073,15 @@ do
             SubButton.Outer, SubButton.Inner, SubButton.Label = CreateBaseButton(SubButton)
 
             SubButton.Outer.Position = UDim2.new(1, 3, 0, 0)
-            SubButton.Outer.Size = UDim2.fromOffset(self.Outer.AbsoluteSize.X - 2, self.Outer.AbsoluteSize.Y)
             SubButton.Outer.Parent = self.Outer
+            local function SyncSubButtonSize()
+                local ParentSize = self.Outer.AbsoluteSize
+                if ParentSize.X and ParentSize.X > 0 then
+                    SubButton.Outer.Size = UDim2.new(0, ParentSize.X - 2, 0, ParentSize.Y)
+                end
+            end
+            SyncSubButtonSize()
+            self.Outer:GetPropertyChangedSignal('AbsoluteSize'):Connect(SyncSubButtonSize)
 
             Library:AddComponentAPI(SubButton, {
                 Frame = SubButton.Outer;
@@ -7150,6 +7089,7 @@ do
         Slider.Track = Track
         Slider.Knob = Knob
         Slider.ValueLabel = SliderValueLabel
+        Slider.DisplayLabel = DisplayLabel
         function Slider:ApplySkinStyle()
             local WantSlim = SliderTitle ~= nil and Library:GetSkinOption('SliderStyle', 'Default') == 'Slim'
             Slider.Slim = WantSlim
@@ -7807,6 +7747,7 @@ do
                 Text = Info.Text;
                 TextXAlignment = Enum.TextXAlignment.Left;
                 TextYAlignment = Enum.TextYAlignment.Bottom;
+                TextTruncate = Enum.TextTruncate.AtEnd;
                 ZIndex = 5;
                 Parent = DropdownRow;
             });
@@ -7860,12 +7801,13 @@ do
             Parent = DropdownInner;
         });
         local ItemList = Library:CreateLabel({
-            Position = UDim2.new(0, 5, 0, 0);
-            Size = UDim2.new(1, -5, 1, 0);
+            Position = UDim2.new(0, 6, 0, 0);
+            Size = UDim2.new(1, -24, 1, 0);
             TextSize = Library.FontSize;
             Text = '--';
             TextXAlignment = Enum.TextXAlignment.Left;
-            TextWrapped = true;
+            TextTruncate = Enum.TextTruncate.AtEnd;
+            TextWrapped = false;
             ZIndex = 7;
             Parent = DropdownInner;
         });
@@ -15969,7 +15911,7 @@ function Library:CreateWindow(...)
 
 
     local function GetSidebarBackdropColor()
-        return ResolveSkinColor(Library:GetSkinOption('SidebarColor'), GetRoleColor('TabBarColor'))
+        return GetRoleColor('SidebarColor')
     end
     local TabBarOuter = Library:Create('Frame', {
         BackgroundColor3 = GetRoleColor('TabBarColor');
@@ -16086,7 +16028,7 @@ function Library:CreateWindow(...)
     });
     Library:AddToRegistry(SidebarDivider, {
         BackgroundColor3 = function()
-            return ResolveSkinColor(Library:GetSkinOption('SidebarDividerColor'), Library.OutlineColor)
+            return GetRoleColor('SidebarDividerColor')
         end;
     });
     Chrome.SidebarDivider = SidebarDivider
@@ -16166,9 +16108,12 @@ function Library:CreateWindow(...)
         ZIndex = 6;
         Parent = SidebarBrand;
     });
+    local function GetSearchBackdropColor()
+        return ResolveSkinColor(Library:GetSkinOption('SearchBackgroundColor', 'MainColor'), Library.MainColor)
+    end
     local SidebarSearchBox = Library:Create('Frame', {
         Name = 'SidebarSearch';
-        BackgroundColor3 = Library.MainColor;
+        BackgroundColor3 = GetSearchBackdropColor();
         BorderSizePixel = 0;
         Position = UDim2.new(0, 10, 0, 5);
         Size = UDim2.new(1, -20, 0, 28);
@@ -16176,7 +16121,7 @@ function Library:CreateWindow(...)
         ZIndex = 6;
         Parent = SidebarHeader;
     });
-    Library:AddToRegistry(SidebarSearchBox, { BackgroundColor3 = 'MainColor' });
+    Library:AddToRegistry(SidebarSearchBox, { BackgroundColor3 = GetSearchBackdropColor });
     Library:SetCorner(SidebarSearchBox, UDim.new(0, 6));
     local SidebarSearchIcon = Library:CreateIcon('search', {
         Name = 'SearchIcon';
@@ -16213,7 +16158,7 @@ function Library:CreateWindow(...)
 
     local TopSearchBox = Library:Create('Frame', {
         Name = 'TopSearch';
-        BackgroundColor3 = Library.MainColor;
+        BackgroundColor3 = GetSearchBackdropColor();
         BorderSizePixel = 0;
         AnchorPoint = Vector2.new(1, 0.5);
         Position = UDim2.new(1, -14, 0, 22);
@@ -16222,7 +16167,7 @@ function Library:CreateWindow(...)
         ZIndex = 4;
         Parent = Inner;
     });
-    Library:AddToRegistry(TopSearchBox, { BackgroundColor3 = 'MainColor' });
+    Library:AddToRegistry(TopSearchBox, { BackgroundColor3 = GetSearchBackdropColor });
     Library:SetCorner(TopSearchBox, UDim.new(0, 7));
     local TopSearchIcon = Library:CreateIcon('search', {
         Name = 'SearchIcon';
@@ -16256,6 +16201,145 @@ function Library:CreateWindow(...)
             return Library.FontColor:Lerp(Library.BackgroundColor, 0.4)
         end;
     });
+
+    local SidebarProfile = Library:Create('Frame', {
+        Name = 'Profile';
+        BackgroundTransparency = 1;
+        AnchorPoint = Vector2.new(0, 1);
+        Position = UDim2.new(0, 0, 1, 0);
+        Size = UDim2.new(1, 0, 0, 44);
+        Visible = false;
+        ZIndex = 7;
+        Parent = TabBarOuter;
+    });
+    local SidebarProfileDivider = Library:Create('Frame', {
+        Name = 'Divider';
+        BackgroundColor3 = Library.OutlineColor;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 6, 0, 0);
+        Size = UDim2.new(1, -12, 0, 1);
+        ZIndex = 7;
+        Parent = SidebarProfile;
+    });
+    Library:AddToRegistry(SidebarProfileDivider, {
+        BackgroundColor3 = function()
+            return GetRoleColor('SidebarDividerColor')
+        end
+    });
+    local SidebarProfileAvatar = Library:Create('Frame', {
+        Name = 'Avatar';
+        BackgroundColor3 = Library.MainColor;
+        BorderSizePixel = 0;
+        Position = UDim2.fromOffset(6, 9);
+        Size = UDim2.fromOffset(28, 28);
+        ClipsDescendants = true;
+        ZIndex = 8;
+        Parent = SidebarProfile;
+    });
+    Library:AddToRegistry(SidebarProfileAvatar, { BackgroundColor3 = 'MainColor' });
+    Library:SetCorner(SidebarProfileAvatar, UDim.new(1, 0));
+    local SidebarProfileImage = Library:Create('ImageLabel', {
+        Name = 'Image';
+        BackgroundTransparency = 1;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 0, 0, 0);
+        Size = UDim2.new(1, 0, 1, 0);
+        Image = '';
+        ScaleType = Enum.ScaleType.Crop;
+        ZIndex = 9;
+        Parent = SidebarProfileAvatar;
+    });
+    local SidebarProfileNameRow = Library:Create('Frame', {
+        Name = 'NameRow';
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 42, 0, 7);
+        Size = UDim2.new(1, -48, 0, 16);
+        ZIndex = 8;
+        Parent = SidebarProfile;
+    });
+    Library:Create('UIListLayout', {
+        Padding = UDim.new(0, 4);
+        FillDirection = Enum.FillDirection.Horizontal;
+        VerticalAlignment = Enum.VerticalAlignment.Center;
+        SortOrder = Enum.SortOrder.LayoutOrder;
+        Parent = SidebarProfileNameRow;
+    });
+    local SidebarProfileName = Library:CreateLabel({
+        Name = 'DisplayName';
+        LayoutOrder = 1;
+        Size = UDim2.new(0, 0, 1, 0);
+        AutomaticSize = Enum.AutomaticSize.X;
+        AnchorPoint = Vector2.new(0, 0);
+        Text = '';
+        TextSize = Library.FontSize;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ZIndex = 8;
+        Parent = SidebarProfileNameRow;
+    });
+    local SidebarProfileBadge = Library:CreateIcon('badge-check', {
+        Name = 'Badge';
+        LayoutOrder = 2;
+        BackgroundTransparency = 1;
+        Size = UDim2.fromOffset(11, 11);
+        TextSize = 11;
+        Visible = false;
+        ZIndex = 8;
+        Parent = SidebarProfileNameRow;
+    }, '✓');
+    local SidebarProfileTag = Library:CreateLabel({
+        Name = 'Username';
+        Position = UDim2.new(0, 42, 0, 23);
+        Size = UDim2.new(1, -48, 0, 13);
+        Text = '';
+        TextSize = math.max(Library.FontSize - 2, 8);
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ZIndex = 8;
+        Parent = SidebarProfile;
+    });
+    local ProfileWaitQueued = false
+    local function ResolveSidebarProfile()
+        local Player = LocalPlayer or Players.LocalPlayer
+        if not Player then
+            if not ProfileWaitQueued then
+                ProfileWaitQueued = true
+                task.spawn(function()
+                    local Ok, Waited = pcall(function()
+                        return Players:WaitForChild('LocalPlayer', 5)
+                    end)
+                    ProfileWaitQueued = false
+                    if Ok and Waited and SidebarProfile.Visible then
+                        ResolveSidebarProfile()
+                    end
+                end)
+            end
+            return
+        end
+        local SuccessName, Username = pcall(function() return Player.Name end)
+        local SuccessDisplay, DisplayName = pcall(function() return Player.DisplayName end)
+        local SuccessId, UserId = pcall(function() return Player.UserId end)
+        if not SuccessName or type(Username) ~= 'string' then
+            Username = 'Player'
+        end
+        if not SuccessDisplay or type(DisplayName) ~= 'string' or DisplayName == '' then
+            DisplayName = Username
+        end
+        local OverrideDisplay = Library:GetSkinOption('ProfileDisplayName')
+        local OverrideUser = Library:GetSkinOption('ProfileUsername')
+        if type(OverrideDisplay) == 'string' and OverrideDisplay ~= '' then
+            DisplayName = OverrideDisplay
+        end
+        if type(OverrideUser) == 'string' and OverrideUser ~= '' then
+            Username = OverrideUser
+        end
+        SidebarProfileName.Text = tostring(DisplayName)
+        SidebarProfileTag.Text = '@' .. tostring(Username)
+        local OverrideAvatar = Library:GetSkinOption('ProfileAvatar')
+        if type(OverrideAvatar) == 'string' and OverrideAvatar ~= '' then
+            SidebarProfileImage.Image = OverrideAvatar
+        elseif SuccessId and tonumber(UserId) then
+            SidebarProfileImage.Image = 'rbxthumb://type=AvatarHeadShot&id=' .. tostring(UserId) .. '&w=150&h=150'
+        end
+    end
 
     local TopTabHeader = Library:Create('Frame', {
         Name = 'ActiveTabHeader';
@@ -16304,11 +16388,32 @@ function Library:CreateWindow(...)
         ZIndex = 6;
         Parent = ContentHeader;
     });
+    local HeaderDivider = Library:Create('Frame', {
+        Name = 'TopBarDivider';
+        BackgroundColor3 = Library.OutlineColor;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 0, 0, 0);
+        Size = UDim2.new(1, 0, 0, 1);
+        Visible = false;
+        ZIndex = 3;
+        Parent = MainSectionInner;
+    });
+    Library:AddToRegistry(HeaderDivider, {
+        BackgroundColor3 = function()
+            return GetRoleColor('SidebarDividerColor')
+        end
+    });
     SetDynamicColor(SidebarSearchIcon, 'TextColor3', function()
-        return Color3.fromRGB(126, 134, 148)
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
     end)
     SetDynamicColor(TopSearchIcon, 'TextColor3', function()
-        return Color3.fromRGB(126, 134, 148)
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
+    end)
+    SetDynamicColor(SidebarProfileBadge, 'TextColor3', function()
+        return ResolveSkinColor(Library:GetSkinOption('ProfileBadgeColor'), Library.AccentColor)
+    end)
+    SetDynamicColor(SidebarProfileTag, 'TextColor3', function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.42)
     end)
 
     Chrome.TopBrand = TopBrand;
@@ -16329,6 +16434,15 @@ function Library:CreateWindow(...)
     Chrome.ContentHeader = ContentHeader;
     Chrome.ContentHeaderIcon = ContentHeaderIcon;
     Chrome.ContentHeaderLabel = ContentHeaderLabel;
+    Chrome.HeaderDivider = HeaderDivider;
+    Chrome.SidebarProfile = SidebarProfile;
+    Chrome.SidebarProfileDivider = SidebarProfileDivider;
+    Chrome.SidebarProfileAvatar = SidebarProfileAvatar;
+    Chrome.SidebarProfileImage = SidebarProfileImage;
+    Chrome.SidebarProfileName = SidebarProfileName;
+    Chrome.SidebarProfileBadge = SidebarProfileBadge;
+    Chrome.SidebarProfileTag = SidebarProfileTag;
+    Chrome.SidebarProfileHeight = 0;
 
     local function HandleSearchChanged(Source)
         if UpdatingSearch or not ApplyTabFilter then
@@ -16622,12 +16736,14 @@ function Library:CreateWindow(...)
         local TopBarTop = T > 0 and T or 4
         UpdatingTabLayout = true
         local HeaderHeight = Sidebar and (Chrome.SidebarHeaderHeight or 0) or 0
+        local ProfileHeight = Sidebar and (Chrome.SidebarProfileHeight or 0) or 0
         SidebarHeader.Visible = HeaderHeight > 0
+        SidebarProfile.Visible = ProfileHeight > 0
         if TabBarInner.Position.Y.Offset ~= HeaderHeight or TabBarInner.Position.X.Offset ~= 0 then
             TabBarInner.Position = UDim2.new(0, 0, 0, HeaderHeight)
         end
-        if TabBarInner.Size.Y.Offset ~= -HeaderHeight then
-            TabBarInner.Size = UDim2.new(1, 0, 1, -HeaderHeight)
+        if TabBarInner.Size.Y.Offset ~= -(HeaderHeight + ProfileHeight) then
+            TabBarInner.Size = UDim2.new(1, 0, 1, -(HeaderHeight + ProfileHeight))
         end
         local Flush = IsFlushSidebar()
         local ShowBorder = Library.Outlines ~= false
@@ -16720,7 +16836,11 @@ function Library:CreateWindow(...)
         end
         local HasIcon = type(IconName) == 'string' and IconName ~= ''
         local FontSize = Library.FontSize + 1
-        local TextWidth = Library:GetTextBounds(Display, Library.Font, FontSize)
+        local HeaderFontName = Library:GetSkinOption('ActiveTabHeaderFont')
+        local HeaderFont = type(HeaderFontName) == 'string' and ResolveFont(HeaderFontName) or Library.Font
+        TopTabHeaderLabel.Font = HeaderFont
+        ContentHeaderLabel.Font = HeaderFont
+        local TextWidth = Library:GetTextBounds(Display, HeaderFont, FontSize)
         local Align = Library:GetSkinOption('ActiveTabHeaderAlign', 'Center')
         if ShowTop then
             local Width = math.ceil(TextWidth + (HasIcon and 24 or 0) + 14)
@@ -16777,6 +16897,12 @@ function Library:CreateWindow(...)
         end
         TopBarHeight = T
         Window.TopBarHeight = T
+        local ShowHeaderDivider = Library:GetSkinOption('TopBarDivider', false) == true and T > 0
+        HeaderDivider.Visible = ShowHeaderDivider
+        if ShowHeaderDivider then
+            HeaderDivider.Position = UDim2.new(0, 0, 0, T - 1)
+            HeaderDivider.Size = UDim2.new(1, 0, 0, 1)
+        end
         local ShowTitleOpt = Library:GetSkinOption('ShowTitle', true) ~= false
         local ShowMapOpt = Library:GetSkinOption('ShowMapName', true) ~= false
         WindowLabel.Visible = ShowTitleOpt
@@ -16807,6 +16933,8 @@ function Library:CreateWindow(...)
                 Label.TextSize = BrandTextSize
                 if type(BrandFontName) == 'string' then
                     Label.Font = ResolveFont(BrandFontName)
+                else
+                    Label.Font = Library.Font
                 end
                 local HasBrandIcon = type(BrandIcon) == 'string' and BrandIcon ~= ''
                 Icon.Visible = HasBrandIcon
@@ -16866,6 +16994,8 @@ function Library:CreateWindow(...)
             TopSearchBox.Position = UDim2.new(1, -SearchRight, 0, T / 2)
             TopSearchBox.Size = UDim2.new(0, SearchWidth, 0, SearchHeight)
         end
+        local SearchRadius = tonumber(Library:GetSkinOption('TopSearchCornerRadius', 7)) or 7
+        Library:SetCorner(TopSearchBox, UDim.new(0, math.clamp(SearchRadius, 0, 24)))
 
         local HeaderHeight = 0
         local RowY = 0
@@ -16884,6 +17014,48 @@ function Library:CreateWindow(...)
         end
         Chrome.SidebarHeaderHeight = HeaderHeight
         SidebarHeader.Size = UDim2.new(1, 0, 0, HeaderHeight)
+
+        local ShowProfile = Library:GetSkinOption('SidebarProfile', false) == true and SidebarBrandVisible and IsSidebarLayout()
+        local ProfileHeight = 0
+        SidebarProfile.Visible = ShowProfile
+        if ShowProfile then
+            ResolveSidebarProfile()
+            ProfileHeight = math.clamp(tonumber(Library:GetSkinOption('SidebarProfileHeight', 44)) or 44, 24, 72)
+            local ProfileInset = tonumber(Library:GetSkinOption('SidebarProfileInset')) or SearchInset
+            local AvatarSize = 28
+            SidebarProfile.Size = UDim2.new(1, 0, 0, ProfileHeight)
+            SidebarProfileDivider.Position = UDim2.new(0, ProfileInset, 0, 0)
+            SidebarProfileDivider.Size = UDim2.new(1, -ProfileInset * 2, 0, 1)
+            SidebarProfileAvatar.Position = UDim2.new(0, ProfileInset, 0, 9)
+            SidebarProfileAvatar.Size = UDim2.fromOffset(AvatarSize, AvatarSize)
+            SidebarProfileNameRow.Position = UDim2.new(0, ProfileInset + AvatarSize + 8, 0, 7)
+            SidebarProfileNameRow.Size = UDim2.new(1, -(ProfileInset * 2 + AvatarSize + 8), 0, 16)
+            SidebarProfileTag.Position = UDim2.new(0, ProfileInset + AvatarSize + 8, 0, 23)
+            SidebarProfileTag.Size = UDim2.new(1, -(ProfileInset * 2 + AvatarSize + 8), 0, 13)
+            local ProfileFontName = Library:GetSkinOption('ProfileNameFont')
+            SidebarProfileName.Font = type(ProfileFontName) == 'string' and ResolveFont(ProfileFontName) or Library.Font
+            SidebarProfileName.TextSize = math.max(Library.FontSize, 8)
+            SidebarProfileTag.TextSize = math.max(Library.FontSize - 2, 8)
+            local BadgeOn = Library:GetSkinOption('ProfileBadge', true) ~= false
+            SidebarProfileBadge.Visible = BadgeOn
+            if BadgeOn then
+                Library:SetIcon(SidebarProfileBadge, Library:GetSkinOption('ProfileBadgeIcon') or 'badge-check', '✓')
+            end
+        end
+        Chrome.SidebarProfileHeight = ProfileHeight
+
+        SetDynamicColor(TopTabHeaderLabel, 'TextColor3', function()
+            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderColor'), Library.FontColor)
+        end)
+        SetDynamicColor(TopTabHeaderIcon, 'TextColor3', function()
+            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderIconColor'), Library.AccentColor)
+        end)
+        SetDynamicColor(ContentHeaderLabel, 'TextColor3', function()
+            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderColor'), Library.FontColor)
+        end)
+        SetDynamicColor(ContentHeaderIcon, 'TextColor3', function()
+            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderIconColor'), Library.AccentColor)
+        end)
 
         local Mode = Library:GetSkinOption('ActiveTabHeader')
         local Flush = IsFlushSidebar()
