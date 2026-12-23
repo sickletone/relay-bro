@@ -14553,24 +14553,6 @@ do
     Library:AddToRegistry(InnerFrame, {
         BackgroundColor3 = 'MainColor'
     });
-    local WatermarkIcon = Library:Create('TextLabel', {
-        BackgroundTransparency = 1;
-        Position = UDim2.new(0, 8, 0, 0.5);
-        AnchorPoint = Vector2.new(0, 0.5);
-        Size = UDim2.fromOffset(12, 12);
-        Font = ResolveFont('GothamBold');
-        Text = '✦';
-        TextColor3 = Library.FontColor;
-        TextSize = 11;
-        TextXAlignment = Enum.TextXAlignment.Center;
-        TextYAlignment = Enum.TextYAlignment.Center;
-        ZIndex = 203;
-        Visible = false;
-        Parent = InnerFrame;
-    });
-    Library:AddToRegistry(WatermarkIcon, {
-        TextColor3 = 'FontColor'
-    });
     local WatermarkLabel = Library:CreateLabel({
         Position = UDim2.new(0, 5, 0, 0);
         Size = UDim2.new(1, -4, 1, 0);
@@ -14791,7 +14773,6 @@ do
     Library.WatermarkInner = WatermarkInner;
     Library.WatermarkStroke = WatermarkStroke;
     Library.WatermarkInnerFrame = InnerFrame;
-    Library.WatermarkIcon = WatermarkIcon;
     Library.WatermarkVersionBadge = VersionBadge;
     Library.WatermarkVersionLabel = VersionLabel;
     Library.WatermarkUserIcon = UserIcon;
@@ -14850,7 +14831,7 @@ do
         BackgroundColor3 = 'AccentColor';
     }, true);
     local KeybindIcon = Library:CreateIcon('keyboard', {
-        Position = UDim2.new(0, 8, 0, 0.5);
+        Position = UDim2.new(0, 8, 0, 14);
         AnchorPoint = Vector2.new(0, 0.5);
         Size = UDim2.fromOffset(12, 12);
         TextSize = 11;
@@ -15123,7 +15104,7 @@ do
                 Library:RefreshWatermarkPlayers(false)
             end
 
-            local X = 24
+            local X = 12
             local TitleWidth = Measure(TitleText, Label.Font, Label.TextSize)
             Label.Position = UDim2.new(0, X, 0, 0)
             Label.Size = UDim2.new(0, TitleWidth + 3, 1, 0)
@@ -15249,8 +15230,7 @@ do
         end
         Label.Text = DisplayText
         local X, Y = Library:GetTextBounds(DisplayText, Label.Font, Label.TextSize)
-        local ShowIcon = Modern and Library.WatermarkIcon and Library.WatermarkIcon.Visible and DisplayText ~= ''
-        local Width = X + (ShowIcon and 34 or 15)
+        local Width = X + (Modern and 20 or 15)
         local Height = (Y * 1.5) + 3
         if Modern then
             Width = math.max(Width, 46)
@@ -15278,15 +15258,9 @@ do
                 end
                 Library.ThemeGradientObjects[WatermarkStroke] = nil
             end
-            WatermarkIcon.Visible = true
-            WatermarkIcon.Size = UDim2.fromOffset(12, 12)
-            WatermarkIcon.TextSize = 11
-            WatermarkIcon.Font = ResolveFont('GothamBold')
-            WatermarkIcon:SetAttribute('FontSizeOffset', 11 - Library.FontSize)
-            WatermarkIcon.Position = UDim2.new(0, 7, 0, 0.5)
             InnerFrame.BackgroundTransparency = 1
-            Label.Position = UDim2.new(0, 26, 0, 0)
-            Label.Size = UDim2.new(1, -30, 1, 0)
+            Label.Position = UDim2.new(0, 12, 0, 0)
+            Label.Size = UDim2.new(1, -20, 1, 0)
             Label.Font = ResolveFont('GothamBold')
             Label.TextSize = 10
             Label.TextXAlignment = Enum.TextXAlignment.Left
@@ -15294,7 +15268,6 @@ do
             WatermarkStroke.Thickness = 0.5
             WatermarkStroke.Color = Library.AccentColor
             Library.RegistryMap[WatermarkStroke].Properties.Color = 'AccentColor'
-            WatermarkIcon.Visible = false
             InnerFrame.BackgroundTransparency = 0
             Label.Position = UDim2.new(0, 5, 0, 0)
             Label.Size = UDim2.new(1, -4, 1, 0)
@@ -17100,7 +17073,7 @@ function Library:Notify(Text, Time)
         BackgroundColor3 = Library.BackgroundColor:Lerp(Library.FontColor, 0.14);
         BorderSizePixel = 0;
         AnchorPoint = Vector2.new(0, 0.5);
-        Position = UDim2.new(0, 5, 0, 0.5);
+        Position = UDim2.new(0, 5, 0.5, 0);
         Size = UDim2.fromOffset(16, 16);
         ClipsDescendants = true;
         Visible = ModernNotify;
