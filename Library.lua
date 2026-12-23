@@ -686,7 +686,7 @@ function Library:ApplyGroupboxStyle(Groupbox)
     local IconOffset = 0
     if Groupbox.IconObject then
         IconOffset = 19
-        Groupbox.IconObject.Position = UDim2.new(0, Padding, 0.5, 0)
+        Groupbox.IconObject.Position = UDim2.new(0, Padding, 0, math.floor(HeaderHeight / 2))
         local IconColorOpt = Library:GetSkinOption('GroupboxIconColor')
         if IconColorOpt ~= nil then
             local IconData = Library.RegistryMap[Groupbox.IconObject]
@@ -1485,7 +1485,7 @@ Library:RegisterSkin('Modern', {
     ShowTitle = false;
     ShowMapName = false;
     BrandPosition = 'Sidebar';
-    BrandText = 'AURORA';
+    BrandTitle = true;
     BrandIcon = 'sparkle';
     BrandFallback = '✦';
     BrandColor = 'FontColor';
@@ -3772,6 +3772,7 @@ do
 
     function Funcs:AddColorPicker(Idx, Info)
         local ToggleLabel = self.TextLabel;
+        local AddonParent = self.AddonHolder or ToggleLabel;
         assert(Info.Default, 'AddColorPicker: Missing default value.');
 
         local AllowGradient = Info.AllowGradient ~= false;
@@ -3800,8 +3801,11 @@ do
             BorderMode = Enum.BorderMode.Inset;
             Size = UDim2.new(0, 28, 0, 14);
             ZIndex = 6;
-            Parent = ToggleLabel;
+            Parent = AddonParent;
         });
+        if self.RefreshAddonLayout then
+            self:RefreshAddonLayout()
+        end
         local CheckerFrame = Library:Create('ImageLabel', {
             BorderSizePixel = 0;
             Size = UDim2.new(0, 27, 0, 13);
@@ -5097,7 +5101,7 @@ do
             ColorTarget = DisplayFrame;
             Info = Info;
             Text = ColorPicker.Title;
-            IconParent = ToggleLabel;
+            IconParent = AddonParent;
             IconSize = 12;
             OnIcon = function(Self, Icon)
                 if Icon then
@@ -5106,6 +5110,9 @@ do
                     Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
                     Icon.LayoutOrder = -1
                     Icon.ZIndex = 9
+                end
+                if self.RefreshAddonLayout then
+                    self:RefreshAddonLayout()
                 end
             end;
             OnVisibility = function(Self, Visible)
@@ -5137,6 +5144,7 @@ do
     function Funcs:AddKeyPicker(Idx, Info)
         local ParentObj = self;
         local ToggleLabel = self.TextLabel;
+        local AddonParent = self.AddonHolder or ToggleLabel;
         local Container = self.Container;
 
         assert(Info.Default, 'AddKeyPicker: Missing default value.');
@@ -5161,7 +5169,7 @@ do
             BorderColor3 = Color3.new(0, 0, 0);
             Size = UDim2.new(0, 28, 0, 15);
             ZIndex = 6;
-            Parent = ToggleLabel;
+            Parent = AddonParent;
         });
         local PickInner = Library:Create('Frame', {
             BackgroundColor3 = Library.BackgroundColor;
@@ -5179,7 +5187,8 @@ do
             Size = UDim2.new(1, 0, 1, 0);
             TextSize = Library.FontSize - 1;
             Text = Info.Default;
-            TextWrapped = true;
+            TextWrapped = false;
+            TextTruncate = Enum.TextTruncate.AtEnd;
             ZIndex = 8;
             Parent = PickInner;
         });
@@ -5280,7 +5289,22 @@ do
             ModeButtons[Mode] = ModeButton;
         end;
 
+        local function FitPickOuter(Value)
+            local KeyText = tostring(Value == 'None' and '...' or Value)
+            local KeyWidth = 28
+            if #KeyText > 4 then
+                local Measured = Library:GetTextBounds(KeyText, Library.Font, math.max(Library.FontSize - 1, 8))
+                local RawWidth = tonumber(Measured) or (#KeyText * math.max(Library.FontSize - 1, 8) * 0.62)
+                KeyWidth = math.clamp(math.ceil(RawWidth) + 9, 28, 76)
+            end
+            PickOuter.Size = UDim2.new(0, KeyWidth, 0, 15)
+            if ParentObj and ParentObj.RefreshAddonLayout then
+                ParentObj:RefreshAddonLayout()
+            end
+        end
+
         function KeyPicker:Update()
+            FitPickOuter(KeyPicker.Value)
             if Info.NoUI then
                 return;
             end;
@@ -5288,7 +5312,6 @@ do
             local State = KeyPicker:GetState();
 
             local displayKey = (KeyPicker.Value == 'None') and '...' or KeyPicker.Value
-            PickOuter.Size = UDim2.new(0, (#displayKey > 4) and 44 or 28, 0, 15);
             ContainerLabel.Text = string.format('[%s] %s (%s)', displayKey, Info.Text, KeyPicker.Mode);
             local kbMode = Library.KeybindMode or 'All'
             if KeyPicker.Mode == 'None' then
@@ -5621,7 +5644,7 @@ do
             Label = DisplayLabel;
             ColorTarget = PickInner;
             Info = Info;
-            IconParent = ToggleLabel;
+            IconParent = AddonParent;
             IconSize = 12;
             OnIcon = function(Self, Icon)
                 if Icon then
@@ -5630,6 +5653,9 @@ do
                     Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
                     Icon.LayoutOrder = -1
                     Icon.ZIndex = 9
+                end
+                if ParentObj and ParentObj.RefreshAddonLayout then
+                    ParentObj:RefreshAddonLayout()
                 end
             end;
             DestroyFrames = { ModeSelectOuter };
@@ -5802,6 +5828,7 @@ do
             TextSize = Library.FontSize;
             Text = Text;
             TextWrapped = DoesWrap,
+            TextTruncate = Enum.TextTruncate.AtEnd;
             TextXAlignment = Enum.TextXAlignment.Left;
             ZIndex = 5;
             Parent = Container;
@@ -6493,6 +6520,17 @@ do
             TextSize = Library.FontSize;
             Text = Info.Text;
             TextXAlignment = Enum.TextXAlignment.Left;
+            TextTruncate = Enum.TextTruncate.AtEnd;
+            ZIndex = 6;
+            Parent = Row;
+        });
+        local AddonHolder = Library:Create('Frame', {
+            Name = 'Addons';
+            BackgroundTransparency = 1;
+            AnchorPoint = Vector2.new(1, 0.5);
+            Position = UDim2.new(1, 0, 0.5, 0);
+            Size = UDim2.new(0, 0, 1, 0);
+            AutomaticSize = Enum.AutomaticSize.X;
             ZIndex = 6;
             Parent = Row;
         });
@@ -6500,8 +6538,9 @@ do
             Padding = UDim.new(0, 4);
             FillDirection = Enum.FillDirection.Horizontal;
             HorizontalAlignment = Enum.HorizontalAlignment.Right;
+            VerticalAlignment = Enum.VerticalAlignment.Center;
             SortOrder = Enum.SortOrder.LayoutOrder;
-            Parent = ToggleLabel;
+            Parent = AddonHolder;
         });
         if Info.Popup then
             Toggle.PopupInstance, Toggle.PopupGear = Library:CreatePopupButton(ToggleLabel, Info.Popup)
@@ -6641,7 +6680,49 @@ do
         Toggle.CheckMark = CheckMark;
         Toggle.Knob = Knob;
         Toggle.Row = Row;
+        Toggle.AddonHolder = AddonHolder;
         Toggle.Text = Toggle.Text or Info.Text or '';
+        function Toggle:RefreshAddonLayout()
+            local W = ControlWidth
+            local IconSize = tonumber(Toggle.IconSize) or 13
+            local IconOffset = 0
+            if Toggle.IconObject then
+                IconOffset = Toggle.RightAligned and (IconSize + 4) or (IconSize + 2)
+            end
+            local AddonWidth = 0
+            local AddonCount = 0
+            for _, Child in next, AddonHolder:GetChildren() do
+                if Child:IsA('GuiObject') then
+                    AddonCount = AddonCount + 1
+                    AddonWidth = AddonWidth + (Child.Size.X.Offset or 0)
+                end
+            end
+            if AddonCount > 1 then
+                AddonWidth = AddonWidth + 4 * (AddonCount - 1)
+            end
+            AddonHolder.Visible = AddonWidth > 0
+            local Reserve = AddonWidth > 0 and (AddonWidth + 6) or 0
+            if Toggle.RightAligned then
+                ToggleOuter.AnchorPoint = Vector2.new(1, 0.5)
+                ToggleOuter.Position = UDim2.new(1, 0, 0.5, 0)
+                if Toggle.IconObject then
+                    Toggle.IconObject.Position = UDim2.new(0, 0, 0.5, 0)
+                end
+                AddonHolder.Position = UDim2.new(1, -(W + 8), 0.5, 0)
+                ToggleLabel.Position = UDim2.fromOffset(IconOffset, 0)
+                ToggleLabel.Size = UDim2.new(1, -(W + 12 + IconOffset + Reserve), 1, 0)
+                ToggleLabel.TextXAlignment = Enum.TextXAlignment.Left
+            else
+                ToggleOuter.AnchorPoint = Vector2.new(0, 0)
+                ToggleOuter.Position = UDim2.new(0, 0, 0, 0)
+                if Toggle.IconObject then
+                    Toggle.IconObject.Position = UDim2.new(0, W + 6, 0.5, 0)
+                end
+                AddonHolder.Position = UDim2.new(1, 0, 0.5, 0)
+                ToggleLabel.Position = UDim2.fromOffset(W + 6 + IconOffset, 0)
+                ToggleLabel.Size = UDim2.new(1, -(W + 6 + IconOffset + Reserve), 1, 0)
+            end
+        end
         function Toggle:ApplySkinStyle()
             local Desired = Style
             if Style == 'Toggle' then
@@ -6697,28 +6778,7 @@ do
             end
             CheckMark.TextSize = math.max(math.min(H - 3, Library.FontSize), 8)
             Knob.Size = UDim2.fromOffset(H - 4, H - 4)
-            local IconSize = tonumber(Toggle.IconSize) or 13
-            local IconOffset = 0
-            if AlignRight then
-                ToggleOuter.AnchorPoint = Vector2.new(1, 0.5)
-                ToggleOuter.Position = UDim2.new(1, 0, 0.5, 0)
-                if Toggle.IconObject then
-                    IconOffset = IconSize + 4
-                    Toggle.IconObject.Position = UDim2.new(0, 0, 0.5, 0)
-                end
-                ToggleLabel.Position = UDim2.fromOffset(IconOffset, 0)
-                ToggleLabel.Size = UDim2.new(1, -(W + 12 + IconOffset), 1, 0)
-                ToggleLabel.TextXAlignment = Enum.TextXAlignment.Left
-            else
-                ToggleOuter.AnchorPoint = Vector2.new(0, 0)
-                ToggleOuter.Position = UDim2.new(0, 0, 0, 0)
-                if Toggle.IconObject then
-                    IconOffset = IconSize + 2
-                    Toggle.IconObject.Position = UDim2.new(0, W + 6, 0.5, 0)
-                end
-                ToggleLabel.Position = UDim2.fromOffset(W + 6 + IconOffset, 0)
-                ToggleLabel.Size = UDim2.new(1, -(W + 6 + IconOffset), 1, 0)
-            end
+            Toggle:RefreshAddonLayout()
             if Groupbox and Groupbox.Resize then
                 Groupbox:Resize()
             end
@@ -6734,28 +6794,13 @@ do
             IconParent = Row;
             IconSize = 13;
             OnIcon = function(Self, Icon, HasIcon)
-                local Size = tonumber(Self.IconSize) or 13
-                if Toggle.RightAligned then
-                    local Offset = HasIcon and (Size + 4) or 0
-                    ToggleLabel.Position = UDim2.fromOffset(Offset, 0)
-                    ToggleLabel.Size = UDim2.new(1, -(ControlWidth + 12 + Offset), 1, 0)
-                    if Icon then
-                        Icon.AnchorPoint = Vector2.new(0, 0.5)
-                        Icon.Position = UDim2.new(0, 0, 0.5, 0)
-                        Icon.Size = UDim2.fromOffset(Size, Size)
-                        Icon.ZIndex = 9
-                    end
-                else
-                    local Offset = HasIcon and (Size + 2) or 0
-                    ToggleLabel.Position = UDim2.fromOffset(ControlWidth + 6 + Offset, 0)
-                    ToggleLabel.Size = UDim2.new(1, -(ControlWidth + 6 + Offset), 1, 0)
-                    if Icon then
-                        Icon.AnchorPoint = Vector2.new(0, 0.5)
-                        Icon.Position = UDim2.new(0, ControlWidth + 6, 0.5, 0)
-                        Icon.Size = UDim2.fromOffset(Size, Size)
-                        Icon.ZIndex = 9
-                    end
+                if Icon then
+                    local Size = tonumber(Self.IconSize) or 13
+                    Icon.AnchorPoint = Vector2.new(0, 0.5)
+                    Icon.Size = UDim2.fromOffset(Size, Size)
+                    Icon.ZIndex = 9
                 end
+                Toggle:RefreshAddonLayout()
             end;
             SetColor = function(Self, Color)
                 Self.MainColor = Color
@@ -16036,7 +16081,7 @@ function Library:CreateWindow(...)
     Library:AddToRegistry(MainSectionInner, {
         BackgroundColor3 = 'PanelColor';
     });
-    local TabContainer = Library:Create('Frame', {
+    local     TabContainer = Library:Create('Frame', {
         BackgroundColor3 = GetRoleColor('WindowColor');
         BorderColor3 = Library.OutlineColor;
         Position = UDim2.new(0, 8, 0, 8);
@@ -16048,7 +16093,6 @@ function Library:CreateWindow(...)
         BackgroundColor3 = 'WindowColor';
         BorderColor3 = 'OutlineColor';
     });
-    Outer.ClipsDescendants = true;
 
     local Chrome = {
         Sections = {};
@@ -16953,11 +16997,15 @@ function Library:CreateWindow(...)
         MapNameLabel.Position = UDim2.new(1, -7, 0, 0)
         MapNameLabel.Size = UDim2.new(0, 0, 0, TitleHeight)
 
+        local BrandTitle = Library:GetSkinOption('BrandTitle', false) == true
         local BrandText = Library:GetSkinOption('BrandText')
+        if BrandTitle then
+            BrandText = WindowLabel.Text
+        end
         local BrandIcon = Library:GetSkinOption('BrandIcon')
         local BrandPosition = Library:GetSkinOption('BrandPosition') or 'TopLeft'
         local BrandFallback = Library:GetSkinOption('BrandFallback') or '✦'
-        local HasBrand = (type(BrandText) == 'string' and BrandText ~= '') or (type(BrandIcon) == 'string' and BrandIcon ~= '')
+        local HasBrand = BrandTitle or (type(BrandText) == 'string' and BrandText ~= '') or (type(BrandIcon) == 'string' and BrandIcon ~= '')
         local TopBrandVisible = HasBrand and BrandPosition ~= 'Sidebar' and T > 0
         local SidebarBrandVisible = HasBrand and BrandPosition == 'Sidebar'
         TopBrand.Visible = TopBrandVisible
@@ -16971,6 +17019,7 @@ function Library:CreateWindow(...)
                 local Frame, Icon, Label = Part[1], Part[2], Part[3]
                 Label.Text = BrandLabelText
                 Label.TextSize = BrandTextSize
+                Label.TextTruncate = Enum.TextTruncate.AtEnd
                 if type(BrandFontName) == 'string' then
                     Label.Font = ResolveFont(BrandFontName)
                 else
@@ -16988,6 +17037,16 @@ function Library:CreateWindow(...)
                 else
                     Label.Position = UDim2.new(0, 0, 0, 0)
                     Label.Size = UDim2.new(1, 0, 1, 0)
+                end
+                if Frame == SidebarBrand and BrandLabelText ~= '' then
+                    local FitInset = tonumber(Library:GetSkinOption('SidebarBrandInset', 12)) or 12
+                    local FitWidth = TabSidebarWidth - FitInset * 2 - (HasBrandIcon and (BrandIconSize + 8) or 0)
+                    if FitWidth > 8 then
+                        local TextWidth = Library:GetTextBounds(BrandLabelText, Label.Font, BrandTextSize)
+                        if type(TextWidth) == 'number' and TextWidth > FitWidth then
+                            Label.TextSize = math.max(9, math.floor(BrandTextSize * FitWidth / TextWidth))
+                        end
+                    end
                 end
                 SetDynamicColor(Label, 'TextColor3', function()
                     return ResolveSkinColor(Library:GetSkinOption('BrandColor'), Library.FontColor)
@@ -17471,6 +17530,9 @@ function Library:CreateWindow(...)
 
     function Window:SetWindowTitle(Title)
         WindowLabel.Text = Title;
+        if Library.GetSkinOption and Library:GetSkinOption('BrandTitle', false) == true and Window.ApplyChrome then
+            Window:ApplyChrome();
+        end
     end;
     function Window:AddTab(Name, Icon, IconFallback)
         if type(Name) == 'table' then
