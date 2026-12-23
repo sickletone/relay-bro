@@ -14572,12 +14572,106 @@ do
         ZIndex = 204;
         Parent = InnerFrame;
     });
+    local VersionBadge = Library:Create('Frame', {
+        BackgroundColor3 = Library.BackgroundColor:Lerp(Library.FontColor, 0.18);
+        BorderSizePixel = 0;
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(40, 14);
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    Library:AddToRegistry(VersionBadge, {
+        BackgroundColor3 = function()
+            return Library.BackgroundColor:Lerp(Library.FontColor, 0.18)
+        end
+    });
+    Library:SetCorner(VersionBadge, 4)
+    local VersionLabel = Library:CreateLabel({
+        Position = UDim2.new(0, 0, 0, 0);
+        Size = UDim2.new(1, 0, 1, 0);
+        Text = '';
+        TextSize = 8;
+        TextXAlignment = Enum.TextXAlignment.Center;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        ZIndex = 206;
+        Parent = VersionBadge;
+    });
+    local UserIcon = Library:CreateIcon('user', {
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(11, 11);
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    }, '◉');
+    local UserLabel = Library:CreateLabel({
+        Size = UDim2.new(0, 0, 1, 0);
+        Text = '';
+        TextSize = 10;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    local VerifiedIcon = Library:CreateIcon('badge-check', {
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(11, 11);
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    }, '✓');
+    Library.RegistryMap[VerifiedIcon].Properties.TextColor3 = 'AccentColor'
+    VerifiedIcon.TextColor3 = Library.AccentColor
+    local ClockIcon = Library:CreateIcon('clock', {
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(11, 11);
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    }, '◷');
+    local TimeLabel = Library:CreateLabel({
+        Size = UDim2.new(0, 0, 1, 0);
+        Text = '';
+        TextSize = 10;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    local CalendarIcon = Library:CreateIcon('calendar', {
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(11, 11);
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    }, '▦');
+    local DateLabel = Library:CreateLabel({
+        Size = UDim2.new(0, 0, 1, 0);
+        Text = '';
+        TextSize = 10;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
     Library.Watermark = WatermarkOuter;
     Library.WatermarkText = WatermarkLabel;
     Library.WatermarkInner = WatermarkInner;
     Library.WatermarkStroke = WatermarkStroke;
     Library.WatermarkInnerFrame = InnerFrame;
     Library.WatermarkIcon = WatermarkIcon;
+    Library.WatermarkVersionBadge = VersionBadge;
+    Library.WatermarkVersionLabel = VersionLabel;
+    Library.WatermarkUserIcon = UserIcon;
+    Library.WatermarkUserLabel = UserLabel;
+    Library.WatermarkVerifiedIcon = VerifiedIcon;
+    Library.WatermarkClockIcon = ClockIcon;
+    Library.WatermarkTimeLabel = TimeLabel;
+    Library.WatermarkCalendarIcon = CalendarIcon;
+    Library.WatermarkDateLabel = DateLabel;
     Library:MakeDraggable(Library.Watermark);
 
     local KeybindOuter = Library:Create('Frame', {
@@ -14699,14 +14793,114 @@ do
     Library.KeybindPadding = KeybindPadding
     Library:MakeDraggable(KeybindOuter);
 
+    local WatermarkMonths = { 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec' }
+
+    function Library:UpdateWatermarkClock()
+        local Now = os.date('*t', os.time()) or {}
+        if Library.WatermarkTimeLabel then
+            Library.WatermarkTimeLabel.Text = string.format('%02d:%02d:%02d', tonumber(Now.hour) or 0, tonumber(Now.min) or 0, tonumber(Now.sec) or 0)
+        end
+        if Library.WatermarkDateLabel then
+            Library.WatermarkDateLabel.Text = string.format('%d %s %d', tonumber(Now.day) or 1, WatermarkMonths[tonumber(Now.month) or 1] or 'Jan', tonumber(Now.year) or 1970)
+        end
+    end
+
     function Library:FitWatermark()
         if Library.Unloaded or not Library.Watermark or not Library.WatermarkText then
             return
         end
         local Label = Library.WatermarkText
         local Text = tostring(Label.Text or '')
-        local X, Y = Library:GetTextBounds(Text, Label.Font, Label.TextSize)
         local Modern = Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern'
+        local Info = type(Library.WatermarkInfo) == 'table' and Library.WatermarkInfo or nil
+        local Structured = Modern and Info ~= nil
+        local ShowVersion = Structured and type(Info.Version) == 'string' and Info.Version ~= ''
+        local ShowUser = Structured and type(Info.User) == 'string' and Info.User ~= ''
+        local ShowVerified = ShowUser and Info.Verified == true
+        local ShowClock = Structured and Info.ShowClock ~= false
+        local ShowDate = Structured and Info.ShowDate ~= false
+
+        VersionBadge.Visible = ShowVersion
+        UserIcon.Visible = ShowUser
+        UserLabel.Visible = ShowUser
+        VerifiedIcon.Visible = ShowVerified
+        ClockIcon.Visible = ShowClock
+        TimeLabel.Visible = ShowClock
+        CalendarIcon.Visible = ShowDate
+        DateLabel.Visible = ShowDate
+
+        local function Measure(Value, Font, FontSize)
+            local Width = Library:GetTextBounds(Value, Font, FontSize)
+            return math.ceil(tonumber(Width) or (#tostring(Value) * FontSize * 0.6))
+        end
+
+        if Structured then
+            if ShowVersion then
+                VersionLabel.Text = tostring(Info.Version)
+            end
+            if ShowUser then
+                UserLabel.Text = tostring(Info.User)
+            end
+            Library:UpdateWatermarkClock()
+
+            local X = 24
+            local TitleWidth = Measure(Text, Label.Font, Label.TextSize)
+            Label.Position = UDim2.new(0, X, 0, 0)
+            Label.Size = UDim2.new(0, TitleWidth + 3, 1, 0)
+            X = X + TitleWidth + 6
+
+            if ShowVersion then
+                VersionLabel.Font = ResolveFont('GothamBold')
+                VersionLabel.TextSize = 8
+                local VersionWidth = Measure(VersionLabel.Text, VersionLabel.Font, VersionLabel.TextSize) + 10
+                VersionBadge.Position = UDim2.new(0, X, 0.5, 0)
+                VersionBadge.Size = UDim2.fromOffset(math.max(VersionWidth, 24), 14)
+                X = X + math.max(VersionWidth, 24) + 8
+            end
+
+            if ShowUser then
+                UserLabel.Font = Library.Font
+                UserLabel.TextSize = 10
+                local UserWidth = Measure(UserLabel.Text, UserLabel.Font, UserLabel.TextSize) + 2
+                UserIcon.Position = UDim2.new(0, X, 0.5, 0)
+                X = X + 14
+                UserLabel.Position = UDim2.new(0, X, 0, 0)
+                UserLabel.Size = UDim2.new(0, UserWidth, 1, 0)
+                X = X + UserWidth + (ShowVerified and 2 or 0)
+                if ShowVerified then
+                    VerifiedIcon.Position = UDim2.new(0, X, 0.5, 0)
+                    X = X + 13
+                end
+                X = X + 7
+            end
+
+            if ShowClock then
+                TimeLabel.Font = Library.Font
+                TimeLabel.TextSize = 10
+                ClockIcon.Position = UDim2.new(0, X, 0.5, 0)
+                X = X + 14
+                local TimeWidth = Measure(TimeLabel.Text, TimeLabel.Font, TimeLabel.TextSize) + 2
+                TimeLabel.Position = UDim2.new(0, X, 0, 0)
+                TimeLabel.Size = UDim2.new(0, TimeWidth, 1, 0)
+                X = X + TimeWidth + 7
+            end
+
+            if ShowDate then
+                DateLabel.Font = Library.Font
+                DateLabel.TextSize = 10
+                CalendarIcon.Position = UDim2.new(0, X, 0.5, 0)
+                X = X + 14
+                local DateWidth = Measure(DateLabel.Text, DateLabel.Font, DateLabel.TextSize) + 2
+                DateLabel.Position = UDim2.new(0, X, 0, 0)
+                DateLabel.Size = UDim2.new(0, DateWidth, 1, 0)
+                X = X + DateWidth + 2
+            end
+
+            Library.Watermark.Size = UDim2.fromOffset(math.max(X + 2, 46), 24)
+            return
+        end
+
+        local X, Y = Library:GetTextBounds(Text, Label.Font, Label.TextSize)
         local ShowIcon = Modern and Library.WatermarkIcon and Library.WatermarkIcon.Visible and Text ~= ''
         local Width = X + (ShowIcon and 34 or 15)
         local Height = (Y * 1.5) + 3
@@ -14717,9 +14911,8 @@ do
         Library.Watermark.Size = UDim2.new(0, Width, 0, Height)
     end
 
-    function Library:ApplySystemWidgetStyles()
+    function Library:ApplyWatermarkStyle()
         local ModernWatermark = Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern'
-        local ModernKeybinds = Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern'
         local Label = Library.WatermarkText
         if ModernWatermark then
             Library:SetCorner(WatermarkOuter, 7)
@@ -14749,6 +14942,11 @@ do
             Label.TextXAlignment = Enum.TextXAlignment.Left
         end
         Library:FitWatermark()
+    end
+
+    function Library:ApplySystemWidgetStyles()
+        local ModernKeybinds = Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern'
+        Library:ApplyWatermarkStyle()
 
         if ModernKeybinds then
             Library:SetCorner(KeybindOuter, 8)
@@ -14819,6 +15017,65 @@ do
             end
         end
     end
+
+    function Library:SetWatermarkInfo(Data)
+        if Library.Unloaded or not Library.Watermark then
+            return
+        end
+        if Data == nil then
+            Library.WatermarkInfo = nil
+            if Library.ApplyWatermarkStyle then
+                Library:ApplyWatermarkStyle()
+            elseif Library.FitWatermark then
+                Library:FitWatermark()
+            end
+            return
+        end
+        if type(Data) ~= 'table' then
+            return
+        end
+        local Info = {}
+        for Key, Value in next, Data do
+            Info[Key] = Value
+        end
+        Library.WatermarkInfo = Info
+        if type(Info.Title) == 'string' and Info.Title ~= '' then
+            Library.WatermarkText.Text = Info.Title
+        elseif Library.WatermarkText.Text == '' then
+            Library.WatermarkText.Text = 'Watermark'
+        end
+        Library:UpdateWatermarkClock()
+        if Library.ApplyWatermarkStyle then
+            Library:ApplyWatermarkStyle()
+        else
+            Library:FitWatermark()
+        end
+        if not Library.WatermarkShown then
+            Library.WatermarkShown = true
+            Library:SetWatermarkVisibility(true)
+        end
+    end
+    Library.SetWatermarkData = Library.SetWatermarkInfo
+
+    local LastWatermarkClock = nil
+    Library:GiveSignal(RenderStepped:Connect(function()
+        if Library.Unloaded then
+            return
+        end
+        local Info = Library.WatermarkInfo
+        if type(Info) ~= 'table' or (Info.ShowClock == false and Info.ShowDate == false) then
+            return
+        end
+        local Now = os.time()
+        if Now == LastWatermarkClock then
+            return
+        end
+        LastWatermarkClock = Now
+        Library:UpdateWatermarkClock()
+        if Library.FitWatermark then
+            Library:FitWatermark()
+        end
+    end))
 end;
 
 function Library:CreateSection(Config)
@@ -16262,12 +16519,16 @@ function Library:GetWatermarkPosition()
     return Library.Watermark.Position.X.Offset, Library.Watermark.Position.Y.Offset
 end
 
-function Library:SetWatermark(Text)
+function Library:SetWatermark(Text, Info)
     if Library.Unloaded or not Library.Watermark then
         return
     end
 
-        Library.WatermarkText.Text = Text;
+    Library.WatermarkText.Text = Text;
+    if type(Info) == 'table' and Library.SetWatermarkInfo then
+        Library:SetWatermarkInfo(Info)
+        return
+    end
     if Library.FitWatermark then
         Library:FitWatermark()
     else

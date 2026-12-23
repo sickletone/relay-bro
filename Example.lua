@@ -1119,38 +1119,24 @@ SecretDepbox:SetupDependencies({
 -- Sets the watermark visibility
 Library:SetWatermarkVisibility(true)
 
--- Example of dynamically-updating watermark with common traits (fps and ping)
-local FrameTimer = tick()
-local FrameCounter = 0;
-local FPS = 60;
-local GetPing = (function() return math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()) end)
-local CanDoPing = pcall(function() return GetPing(); end)
+-- Structured watermark: title, version badge, user, verified badge, live clock and date.
+-- On Default, only the title is shown in the classic style.
+Library:SetWatermark("Example menu", {
+	Version = "v2.0.3",
+	User = game:GetService("Players").LocalPlayer.Name,
+	Verified = true,
+	ShowClock = true,
+	ShowDate = true,
+})
 
-local WatermarkConnection = game:GetService("RunService").RenderStepped:Connect(function()
-	FrameCounter += 1;
-
-	if (tick() - FrameTimer) >= 1 then
-		FPS = FrameCounter;
-		FrameTimer = tick();
-		FrameCounter = 0;
-	end;
-
-	if CanDoPing then
-		Library:SetWatermark(("LinoriaLib demo | %d fps | %d ms"):format(
-			math.floor(FPS),
-			GetPing()
-		));
-	else
-		Library:SetWatermark(("LinoriaLib demo | %d fps"):format(
-			math.floor(FPS)
-		));
-	end
-end);
+local WatermarkConnection = nil
 
 local ControllerConnection
 
 Library:OnUnload(function()
-	WatermarkConnection:Disconnect()
+	if WatermarkConnection then
+		WatermarkConnection:Disconnect()
+	end
 
 	if ControllerConnection then
 		ControllerConnection:Disconnect()
