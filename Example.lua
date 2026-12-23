@@ -28,12 +28,14 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- TabSidebarWidth sets the sidebar width in pixels (Default 110). TabStyle and TabPosition are aliases for TabLayout.
 -- Tab button styles: TabButtonStyle = "Default", "Pill" or "Flat". Library:SetTabButtonStyle(Style) changes all windows.
 -- Window:SetTabLayout(Style), SetTabStyle(Style), GetTabLayout(), SetTabSidebarWidth(Width), GetTabSidebarWidth(), SetTabButtonStyle(Style), GetTabButtonStyle(), SetTabPadding(Padding), GetTabPadding().
--- Built-in skins: "Default", "Linoria", "Aurora", "Lured", "Serotonin". Use Library:ApplySkin(Name), Library:RegisterSkin(Name, Skin), Library:GetSkin() and Library:SetSkin(NameOrTable).
+-- Built-in skins: "Default", "Aurora", "Lured", "Serotonin". Use Library:ApplySkin(Name), Library:RegisterSkin(Name, Skin), Library:GetSkin() and Library:SetSkin(NameOrTable).
 -- Skins restyle the whole UI: FontColor, MainColor, BackgroundColor, AccentColor, OutlineColor, RiskColor, WindowColor, TabBarColor, GroupboxColor, PanelColor, TabButtonColor, TabHoverColor, TabActiveColor, SidebarActiveColor.
 -- Skin style keys: Font, FontSize, CornerRadius, WindowCornerRadius, Outlines, PanelAccent, Gradients, TabLayout, TabSidebarWidth, TabPadding, TabButtonStyle, SidebarTabCornerRadius, WindowTransparency, ApplyToWindows.
--- Skin chrome keys: TopBarHeight, ShowTitle, ShowMapName, BrandText, BrandIcon, BrandFallback, BrandPosition ("TopLeft" or "Sidebar"), BrandColor, BrandIconColor.
--- Skin header keys: ActiveTabHeader ("TopBar" or "Content"), ActiveTabHeaderUppercase, SearchPosition ("TopBar" or "Sidebar"), SearchPlaceholder, SidebarSections ({ MAIN = { "Combat", "Visuals" } }).
--- Skin icon and label keys: TabIcons ({ Combat = { "crosshair", "◎" } }), GroupboxIcons, TabUppercase, GroupboxUppercase, GroupboxAccent ("Top", "Header", "Divider" or "None").
+-- Skin chrome keys: TopBarHeight, ShowTitle, ShowMapName, BrandText, BrandIcon, BrandFallback, BrandPosition ("TopLeft" or "Sidebar"), BrandColor, BrandIconColor, BrandSize, BrandIconSize, TopBrandInset.
+-- Skin sidebar keys: SidebarFlush, SidebarColor, SidebarDivider, SidebarDividerColor, SidebarInset, SidebarBrandHeight, SidebarBrandInset, SidebarSearchInset.
+-- Skin header keys: ActiveTabHeader ("TopBar" or "Content"), ActiveTabHeaderUppercase, ActiveTabHeaderAlign ("Center" or "Left"), ActiveTabHeaderInset, SearchPosition ("TopBar" or "Sidebar"), SearchPlaceholder, TopSearchWidth, TopSearchHeight, TopSearchRight, ContentHeaderInset, ContentHeaderHeight, ContentHeaderCornerRadius, SidebarSections ({ MAIN = { "Combat", "Visuals" } }).
+-- Skin icon and label keys: TabIcons ({ Combat = { "crosshair", "◎" } }), GroupboxIcons, TabUppercase, GroupboxUppercase, GroupboxAccent ("Top", "Header", "Divider", "AccentFade" or "None"), GroupboxPadding, GroupboxCornerRadius, GroupboxTitleSize.
+-- Skin control keys: ToggleStyle ("Default", "Checkbox" or "Switch"), ToggleCornerRadius, ToggleKnobColor, CheckmarkColor, DropdownStyle ("Default" or "Inline"), SliderStyle ("Default" or "Slim"), SliderTrackHeight, SliderTrackColor, SliderKnob, SliderKnobColor, SliderKnobSize, SliderValueBadge, SliderValueBadgeColor, SliderValueColor.
 -- Skin tab color keys: TabIndicator, TabIndicatorSide ("Top" or "Bottom"), TabTextActiveColor, TabTextInactiveColor, TabIconActiveColor, TabIconInactiveColor.
 -- Window chrome handles: Window.Chrome.TopBrand, TopBrandIcon, TopBrandLabel, SidebarHeader, SidebarBrand, SidebarBrandIcon, SidebarBrandLabel, SidebarSearch, SidebarSearchInput, TopSearch, TopSearchInput, TopTabHeader, TopTabHeaderIcon, TopTabHeaderLabel, ContentHeader, ContentHeaderIcon, ContentHeaderLabel.
 -- Window search filter: Window:SetTabFilter(Text), Window:GetTabFilter(). Window chrome refresh: Window:ApplyChrome().
@@ -1369,7 +1371,7 @@ CompLeft:AddDropdown("TabButtonStyle", {
 })
 CompLeft:AddDropdown("Skin", {
 	Text = "Skin",
-	Values = { "Default", "Linoria", "Aurora", "Lured", "Serotonin" },
+	Values = { "Default", "Aurora", "Lured", "Serotonin" },
 	Default = Library:GetSkin() or "Default",
 	Callback = function(Value)
 		Library:ApplySkin(Value)

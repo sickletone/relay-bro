@@ -601,49 +601,83 @@ function Library:GetSidebarSection(Name)
     return nil
 end
 
+local function GetGroupboxDividerColor()
+    return Library.FontColor:Lerp(Library.BackgroundColor, 0.86)
+end
+
 function Library:ApplyGroupboxStyle(Groupbox)
     if type(Groupbox) ~= 'table' then
         return
     end
     local Accent = Library:GetSkinOption('GroupboxAccent', 'Top') or 'Top'
     local Uppercase = Library:GetSkinOption('GroupboxUppercase', false) == true
+    local Padding = tonumber(Library:GetSkinOption('GroupboxPadding', 4)) or 4
+    Padding = math.clamp(Padding, 0, 24)
+    local TitleSize = tonumber(Library:GetSkinOption('GroupboxTitleSize')) or Library.FontSize
     local HeaderHeight = 20
-    if Accent == 'Header' or Accent == 'Divider' then
+    if Accent == 'Header' or Accent == 'Divider' or Accent == 'AccentFade' then
         HeaderHeight = 24
     end
     Groupbox.HeaderHeight = HeaderHeight
     Groupbox.GroupboxAccent = Accent
+    Groupbox.GroupboxPadding = Padding
     Groupbox.Uppercase = Uppercase
     local Highlight = Groupbox.Highlight
     if Highlight then
         local Data = Library.RegistryMap[Highlight]
+        local Gradient = Highlight:FindFirstChild('AccentFadeGradient')
+        if Gradient then
+            Gradient:Destroy()
+        end
         if Accent == 'Top' then
             Highlight.Visible = true
             Highlight.Position = UDim2.new(0, 0, 0, 0)
             Highlight.Size = UDim2.new(1, 0, 0, 2)
-            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
             Highlight.BackgroundColor3 = Library.AccentColor
+            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
         elseif Accent == 'Header' then
             Highlight.Visible = true
-            Highlight.Position = UDim2.new(0, 0, 0, 20)
+            Highlight.Position = UDim2.new(0, 0, 0, 21)
             Highlight.Size = UDim2.new(1, 0, 0, 1)
-            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
             Highlight.BackgroundColor3 = Library.AccentColor
+            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
         elseif Accent == 'Divider' then
             Highlight.Visible = true
             Highlight.Position = UDim2.new(0, 0, 0, 21)
             Highlight.Size = UDim2.new(1, 0, 0, 1)
+            Highlight.BackgroundColor3 = GetGroupboxDividerColor()
+            if Data then Data.Properties.BackgroundColor3 = GetGroupboxDividerColor end
+        elseif Accent == 'AccentFade' then
+            Highlight.Visible = true
+            Highlight.Position = UDim2.new(0, 0, 0, 21)
+            Highlight.Size = UDim2.new(1, 0, 0, 1)
+            Highlight.BackgroundColor3 = Color3.new(1, 1, 1)
             if Data then
                 Data.Properties.BackgroundColor3 = function()
-                    return Library.FontColor:Lerp(Library.BackgroundColor, 0.5)
+                    return Color3.new(1, 1, 1)
                 end
             end
-            Highlight.BackgroundColor3 = Library.FontColor:Lerp(Library.BackgroundColor, 0.5)
+            Library:Create('UIGradient', {
+                Name = 'AccentFadeGradient';
+                Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, Library.AccentColor);
+                    ColorSequenceKeypoint.new(0.12, Library.AccentColor);
+                    ColorSequenceKeypoint.new(0.55, GetGroupboxDividerColor());
+                    ColorSequenceKeypoint.new(1, GetGroupboxDividerColor());
+                });
+                Rotation = 0;
+                Parent = Highlight;
+            })
         else
             Highlight.Visible = false
-            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
             Highlight.BackgroundColor3 = Library.AccentColor
+            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
         end
+    end
+    local IconOffset = 0
+    if Groupbox.IconObject then
+        IconOffset = 16
+        Groupbox.IconObject.Position = UDim2.new(0, Padding, 0.5, 0)
     end
     local Label = Groupbox.Label
     if Label then
@@ -654,17 +688,24 @@ function Library:ApplyGroupboxStyle(Groupbox)
         if Label.Text ~= Name then
             Label.Text = Name
         end
-        local Pos = Label.Position
-        local Size = Label.Size
-        if Pos.Y.Offset ~= 2 or Size.Y.Offset ~= 18 then
-            Label.Position = UDim2.new(Pos.X.Scale, Pos.X.Offset, 0, 2)
-            Label.Size = UDim2.new(Size.X.Scale, Size.X.Offset, 0, 18)
+        if Label.TextSize ~= TitleSize then
+            Label.TextSize = TitleSize
         end
+        Label.Position = UDim2.new(0, Padding + IconOffset, 0, 2)
+        Label.Size = UDim2.new(1, -(Padding * 2 + IconOffset), 0, 18)
     end
     local Container = Groupbox.Container
     if Container then
-        Container.Position = UDim2.new(0, 4, 0, HeaderHeight)
-        Container.Size = UDim2.new(1, -4, 1, -HeaderHeight)
+        Container.Position = UDim2.new(0, Padding, 0, HeaderHeight)
+        Container.Size = UDim2.new(1, -Padding * 2, 1, -HeaderHeight)
+    end
+    local Radius = tonumber(Library:GetSkinOption('GroupboxCornerRadius'))
+    local Outer, Inner = Groupbox.Outer, Groupbox.Inner
+    if Outer then
+        Library:SetCorner(Outer, Radius and UDim.new(0, Radius) or Library.CornerRadius)
+    end
+    if Inner then
+        Library:SetCorner(Inner, Radius and UDim.new(0, Radius) or Library.CornerRadius)
     end
     return Groupbox
 end
@@ -1126,6 +1167,9 @@ function Library:ApplySkin(SkinOrName)
         end
         for _, Component in next, Library.ComponentHandles or {} do
             if Component and not Component.Destroyed then
+                if type(Component.ApplySkinStyle) == 'function' then
+                    Library:SafeCallback(Component.ApplySkinStyle, Component, Skin)
+                end
                 Library:RunStyleHooks(Component, 'Component', { Skin = Skin; Name = Name; Apply = true })
             end
         end
@@ -1240,7 +1284,26 @@ Library.SkinDefaults = {
     TabUppercase = false;
     GroupboxUppercase = false;
     GroupboxAccent = 'Top';
+    GroupboxPadding = 4;
     ActiveTabHeaderUppercase = false;
+    ActiveTabHeaderAlign = 'Center';
+    ActiveTabHeaderInset = 14;
+    BrandSize = 15;
+    TopBrandInset = 14;
+    SidebarFlush = false;
+    SidebarDivider = false;
+    SidebarInset = 4;
+    SidebarBrandHeight = 38;
+    SidebarBrandInset = 12;
+    SidebarSearchInset = 10;
+    TopSearchWidth = 150;
+    TopSearchHeight = 24;
+    TopSearchRight = 14;
+    ContentHeaderInset = 8;
+    ContentHeaderHeight = 26;
+    ContentHeaderCornerRadius = 7;
+    ToggleStyle = 'Default';
+    SliderStyle = 'Default';
 }
 
 Library:RegisterSkin('Default', Library.SkinDefaults)
@@ -1313,82 +1376,64 @@ local CommonGroupboxIcons = {
     General = { 'settings', '⚙' };
 }
 
-Library:RegisterSkin('Linoria', {
-    Font = 'GothamBold';
-    FontColor = Color3.fromRGB(245, 247, 246);
-    MainColor = Color3.fromRGB(24, 29, 27);
-    BackgroundColor = Color3.fromRGB(12, 15, 14);
-    AccentColor = Color3.fromRGB(74, 222, 128);
-    OutlineColor = Color3.fromRGB(34, 42, 38);
-    RiskColor = Color3.fromRGB(255, 96, 96);
-    WindowColor = Color3.fromRGB(15, 19, 17);
-    TabBarColor = Color3.fromRGB(12, 15, 14);
-    GroupboxColor = Color3.fromRGB(20, 25, 23);
-    PanelColor = Color3.fromRGB(15, 19, 17);
-    TabButtonColor = Color3.fromRGB(12, 15, 14);
-    TabHoverColor = Color3.fromRGB(24, 34, 29);
-    SidebarActiveColor = Color3.fromRGB(38, 78, 57);
-    FontSize = 14;
-    CornerRadius = 8;
-    WindowCornerRadius = 10;
-    Outlines = false;
-    PanelAccent = false;
-    TabLayout = 'LeftSidebar';
-    TabSidebarWidth = 128;
-    TabPadding = 6;
-    TabButtonStyle = 'Pill';
-    TabIndicator = true;
-    SidebarTabCornerRadius = 8;
-    TopBarHeight = 36;
-    ShowTitle = true;
-    ShowMapName = true;
-    GroupboxUppercase = false;
-    GroupboxAccent = 'Top';
-})
-
 Library:RegisterSkin('Aurora', {
     Font = 'GothamMedium';
-    FontColor = Color3.fromRGB(235, 241, 250);
-    MainColor = Color3.fromRGB(21, 28, 40);
-    BackgroundColor = Color3.fromRGB(10, 13, 19);
-    AccentColor = Color3.fromRGB(79, 140, 255);
-    OutlineColor = Color3.fromRGB(34, 43, 60);
-    RiskColor = Color3.fromRGB(255, 96, 110);
-    WindowColor = Color3.fromRGB(11, 15, 22);
-    TabBarColor = Color3.fromRGB(11, 15, 22);
-    GroupboxColor = Color3.fromRGB(17, 22, 31);
-    PanelColor = Color3.fromRGB(11, 15, 22);
-    TabButtonColor = Color3.fromRGB(11, 15, 22);
-    TabHoverColor = Color3.fromRGB(22, 30, 45);
-    SidebarActiveColor = Color3.fromRGB(25, 36, 54);
+    FontColor = Color3.fromRGB(238, 242, 248);
+    MainColor = Color3.fromRGB(27, 30, 37);
+    BackgroundColor = Color3.fromRGB(15, 17, 21);
+    AccentColor = Color3.fromRGB(77, 141, 255);
+    OutlineColor = Color3.fromRGB(38, 42, 51);
+    RiskColor = Color3.fromRGB(255, 92, 110);
+    WindowColor = Color3.fromRGB(13, 15, 19);
+    SidebarColor = Color3.fromRGB(15, 17, 21);
+    SidebarDividerColor = Color3.fromRGB(32, 36, 44);
+    TabBarColor = Color3.fromRGB(15, 17, 21);
+    GroupboxColor = Color3.fromRGB(21, 23, 28);
+    PanelColor = Color3.fromRGB(13, 15, 19);
+    TabButtonColor = Color3.fromRGB(15, 17, 21);
+    TabHoverColor = Color3.fromRGB(26, 29, 36);
+    SidebarActiveColor = Color3.fromRGB(39, 43, 53);
     FontSize = 13;
-    CornerRadius = 8;
+    CornerRadius = 6;
+    GroupboxCornerRadius = 8;
     WindowCornerRadius = 10;
-    Outlines = false;
+    Outlines = true;
     PanelAccent = false;
     TabLayout = 'LeftSidebar';
-    TabSidebarWidth = 148;
-    TabPadding = 4;
+    TabSidebarWidth = 126;
+    TabPadding = 2;
     TabButtonStyle = 'Pill';
     TabIndicator = false;
     SidebarTabCornerRadius = 6;
+    SidebarFlush = true;
+    SidebarDivider = true;
+    SidebarInset = 6;
+    SidebarBrandHeight = 44;
+    SidebarBrandInset = 14;
     TopBarHeight = 44;
     ShowTitle = false;
     ShowMapName = false;
-    BrandPosition = 'TopLeft';
+    BrandPosition = 'Sidebar';
     BrandText = 'AURORA';
     BrandIcon = 'star';
     BrandFallback = '✦';
     BrandColor = Color3.fromRGB(240, 245, 252);
     BrandIconColor = Color3.fromRGB(240, 245, 252);
+    BrandSize = 14;
+    BrandFont = 'GothamBold';
     ActiveTabHeader = 'TopBar';
+    ActiveTabHeaderAlign = 'Left';
+    ActiveTabHeaderInset = 14;
     ActiveTabHeaderUppercase = true;
     SearchPosition = 'TopBar';
     SearchPlaceholder = 'Search';
+    TopSearchWidth = 112;
+    TopSearchHeight = 26;
+    TopSearchRight = 12;
     SidebarSections = {
         MAIN = { 'Combat', 'Visuals', 'World', 'Main' };
-        UTILITY = { 'Misc', 'Skins', 'Spoofer', 'Components', 'UI Settings', 'Sub Tabs' };
-        SYSTEM = { 'Settings', 'Configs' };
+        UTILITY = { 'Misc', 'Skins', 'Spoofer', 'Components', 'UI Settings', 'Sub Tabs', 'Keybinds', 'Themes' };
+        SYSTEM = { 'Settings', 'Configs', 'Players', 'Player', 'Movement', 'Render', 'Lighting', 'Exploits', 'Waypoints', 'ESP', 'General', 'Other', 'Teleport', 'Fun' };
     };
     TabIcons = CommonTabIcons;
     GroupboxIcons = CommonGroupboxIcons;
@@ -1399,34 +1444,55 @@ Library:RegisterSkin('Aurora', {
     TabUppercase = false;
     GroupboxUppercase = true;
     GroupboxAccent = 'Divider';
+    GroupboxPadding = 6;
+    GroupboxTitleSize = 13;
+    DropdownStyle = 'Inline';
+    ToggleStyle = 'Switch';
+    ToggleCornerRadius = 4;
+    SliderStyle = 'Slim';
+    SliderTrackHeight = 4;
+    SliderTrackColor = Color3.fromRGB(44, 48, 58);
+    SliderKnob = true;
+    SliderKnobColor = Color3.fromRGB(244, 247, 252);
+    SliderValueBadge = true;
+    SliderValueBadgeColor = Color3.fromRGB(32, 36, 44);
 })
 
 Library:RegisterSkin('Lured', {
     Font = 'GothamMedium';
-    FontColor = Color3.fromRGB(240, 236, 250);
-    MainColor = Color3.fromRGB(26, 22, 38);
-    BackgroundColor = Color3.fromRGB(10, 8, 16);
-    AccentColor = Color3.fromRGB(167, 139, 250);
-    OutlineColor = Color3.fromRGB(44, 36, 64);
+    FontColor = Color3.fromRGB(243, 238, 252);
+    MainColor = Color3.fromRGB(34, 32, 43);
+    BackgroundColor = Color3.fromRGB(20, 19, 24);
+    AccentColor = Color3.fromRGB(148, 115, 255);
+    OutlineColor = Color3.fromRGB(43, 40, 53);
     RiskColor = Color3.fromRGB(255, 92, 122);
-    WindowColor = Color3.fromRGB(13, 10, 20);
-    TabBarColor = Color3.fromRGB(13, 10, 20);
-    GroupboxColor = Color3.fromRGB(20, 17, 30);
-    PanelColor = Color3.fromRGB(13, 10, 20);
-    TabButtonColor = Color3.fromRGB(13, 10, 20);
-    TabHoverColor = Color3.fromRGB(34, 28, 52);
-    SidebarActiveColor = Color3.fromRGB(44, 35, 70);
+    WindowColor = Color3.fromRGB(20, 19, 24);
+    SidebarColor = Color3.fromRGB(17, 16, 21);
+    SidebarDividerColor = Color3.fromRGB(33, 30, 41);
+    TabBarColor = Color3.fromRGB(17, 16, 21);
+    GroupboxColor = Color3.fromRGB(28, 27, 33);
+    PanelColor = Color3.fromRGB(20, 19, 24);
+    TabButtonColor = Color3.fromRGB(17, 16, 21);
+    TabHoverColor = Color3.fromRGB(28, 25, 37);
+    SidebarActiveColor = Color3.fromRGB(42, 35, 66);
     FontSize = 13;
-    CornerRadius = 10;
+    CornerRadius = 6;
+    GroupboxCornerRadius = 8;
     WindowCornerRadius = 12;
-    Outlines = false;
+    Outlines = true;
     PanelAccent = false;
     TabLayout = 'LeftSidebar';
-    TabSidebarWidth = 150;
-    TabPadding = 6;
+    TabSidebarWidth = 148;
+    TabPadding = 2;
     TabButtonStyle = 'Pill';
     TabIndicator = false;
     SidebarTabCornerRadius = 8;
+    SidebarFlush = true;
+    SidebarDivider = true;
+    SidebarInset = 10;
+    SidebarBrandHeight = 38;
+    SidebarBrandInset = 12;
+    SidebarSearchInset = 10;
     TopBarHeight = 0;
     ShowTitle = false;
     ShowMapName = false;
@@ -1435,11 +1501,15 @@ Library:RegisterSkin('Lured', {
     BrandIcon = 'zap';
     BrandFallback = '⚡';
     BrandColor = Color3.fromRGB(248, 245, 255);
-    BrandIconColor = Color3.fromRGB(167, 139, 250);
+    BrandIconColor = Color3.fromRGB(178, 150, 255);
+    BrandSize = 15;
+    BrandFont = 'GothamBold';
     SearchPosition = 'Sidebar';
     SearchPlaceholder = 'Search...';
     ActiveTabHeader = 'Content';
     ActiveTabHeaderUppercase = false;
+    ContentHeaderInset = 8;
+    ContentHeaderCornerRadius = 6;
     TabIcons = CommonTabIcons;
     TabTextActiveColor = Color3.fromRGB(246, 243, 255);
     TabTextInactiveColor = Color3.fromRGB(148, 140, 170);
@@ -1447,32 +1517,44 @@ Library:RegisterSkin('Lured', {
     TabIconInactiveColor = Color3.fromRGB(126, 118, 148);
     TabUppercase = false;
     GroupboxUppercase = false;
-    GroupboxAccent = 'Divider';
+    GroupboxAccent = 'AccentFade';
+    GroupboxPadding = 6;
+    GroupboxTitleSize = 13;
+    ToggleStyle = 'Checkbox';
+    ToggleCornerRadius = 4;
+    CheckmarkColor = Color3.fromRGB(255, 255, 255);
+    SliderStyle = 'Slim';
+    SliderTrackHeight = 4;
+    SliderTrackColor = Color3.fromRGB(48, 44, 60);
+    SliderKnob = true;
+    SliderKnobColor = Color3.fromRGB(255, 255, 255);
+    SliderValueBadge = false;
 })
 
 Library:RegisterSkin('Serotonin', {
     Font = 'GothamMedium';
-    FontColor = Color3.fromRGB(232, 240, 238);
-    MainColor = Color3.fromRGB(38, 45, 44);
-    BackgroundColor = Color3.fromRGB(22, 27, 26);
+    FontColor = Color3.fromRGB(236, 240, 244);
+    MainColor = Color3.fromRGB(32, 38, 48);
+    BackgroundColor = Color3.fromRGB(17, 21, 27);
     AccentColor = Color3.fromRGB(45, 212, 191);
-    OutlineColor = Color3.fromRGB(64, 78, 76);
+    OutlineColor = Color3.fromRGB(46, 52, 61);
     RiskColor = Color3.fromRGB(255, 92, 92);
-    WindowColor = Color3.fromRGB(26, 31, 30);
-    TabBarColor = Color3.fromRGB(22, 27, 26);
-    GroupboxColor = Color3.fromRGB(31, 37, 36);
-    PanelColor = Color3.fromRGB(24, 29, 28);
-    TabButtonColor = Color3.fromRGB(26, 31, 30);
-    TabHoverColor = Color3.fromRGB(36, 44, 43);
-    SidebarActiveColor = Color3.fromRGB(32, 82, 76);
+    WindowColor = Color3.fromRGB(24, 28, 36);
+    TabBarColor = Color3.fromRGB(17, 21, 27);
+    GroupboxColor = Color3.fromRGB(17, 21, 27);
+    PanelColor = Color3.fromRGB(24, 28, 36);
+    TabButtonColor = Color3.fromRGB(28, 33, 42);
+    TabHoverColor = Color3.fromRGB(40, 47, 58);
+    SidebarActiveColor = Color3.fromRGB(40, 47, 58);
     FontSize = 12;
-    CornerRadius = 2;
-    WindowCornerRadius = 2;
+    CornerRadius = 0;
+    GroupboxCornerRadius = 0;
+    WindowCornerRadius = 0;
     Outlines = true;
     PanelAccent = false;
     TabLayout = 'Left';
     TabSidebarWidth = 110;
-    TabPadding = 4;
+    TabPadding = 1;
     TabButtonStyle = 'Default';
     TabIndicator = true;
     TabIndicatorSide = 'Bottom';
@@ -1485,9 +1567,25 @@ Library:RegisterSkin('Serotonin', {
     BrandFallback = '❧';
     BrandColor = Color3.fromRGB(240, 247, 245);
     BrandIconColor = Color3.fromRGB(45, 212, 191);
+    BrandSize = 13;
+    BrandIconSize = 13;
+    BrandFont = 'GothamBold';
+    TopBrandInset = 10;
+    TabTextActiveColor = Color3.fromRGB(245, 247, 250);
+    TabTextInactiveColor = Color3.fromRGB(185, 185, 185);
     TabUppercase = false;
     GroupboxUppercase = false;
     GroupboxAccent = 'Header';
+    GroupboxPadding = 6;
+    GroupboxTitleSize = 13;
+    ToggleStyle = 'Checkbox';
+    ToggleCornerRadius = 2;
+    CheckmarkColor = Color3.fromRGB(255, 255, 255);
+    SliderStyle = 'Slim';
+    SliderTrackHeight = 3;
+    SliderTrackColor = Color3.fromRGB(12, 16, 22);
+    SliderKnob = false;
+    SliderValueBadge = false;
 })
 
 function Library:CreateCustomGui(Config)
@@ -3487,9 +3585,19 @@ function Library:AddComponentAPI(Component, Config)
         Component:SetIcon(DesiredIcon, DesiredIconFallback)
     end
 
+    if type(Config.OnSkin) == 'function' and not Component.ApplySkinStyle then
+        function Component:ApplySkinStyle(Skin)
+            Library:SafeCallback(Config.OnSkin, self, Skin or Library.ActiveSkinConfig)
+            return self
+        end
+    end
+
     if not Component.Destroyed then
         Library.ComponentHandles = Library.ComponentHandles or {}
         table.insert(Library.ComponentHandles, Component)
+    end
+    if type(Component.ApplySkinStyle) == 'function' then
+        Library:SafeCallback(Component.ApplySkinStyle, Component, Library.ActiveSkinConfig)
     end
     Library:RunStyleHooks(Component, 'Component', { Info = Info })
 
@@ -6383,37 +6491,36 @@ do
             SetCorner(ToggleInner, UDim.new(1, 0))
         end
 
-        local CheckMark
-        if Style == 'Checkbox' then
-            CheckMark = Library:CreateLabel({
-                Size = UDim2.new(1, 0, 1, 0);
-                TextSize = Library.FontSize - 2;
-                Text = '✓';
-                TextColor3 = Library.BackgroundColor;
-                Visible = false;
-                ZIndex = 7;
-                Parent = ToggleInner;
-            });
-            Library:AddToRegistry(CheckMark, {
-                TextColor3 = function()
-                    return Library.BackgroundColor
-                end
-            });
-        end
+        local CheckMark = Library:CreateLabel({
+            Size = UDim2.new(1, 0, 1, 0);
+            TextSize = math.max(Library.FontSize - 3, 8);
+            Text = '✓';
+            TextColor3 = Library.BackgroundColor;
+            Visible = false;
+            ZIndex = 7;
+            Parent = ToggleInner;
+        });
+        Library:AddToRegistry(CheckMark, {
+            TextColor3 = function()
+                return ResolveSkinColor(Library:GetSkinOption('CheckmarkColor'), Library.BackgroundColor)
+            end
+        });
 
-        local Knob
-        if Style == 'ToggleSwitch' then
-            Knob = Library:Create('Frame', {
-                BackgroundColor3 = Library.FontColor;
-                BorderSizePixel = 0;
-                Position = UDim2.fromOffset(2, 2);
-                Size = UDim2.fromOffset(ControlHeight - 4, ControlHeight - 4);
-                ZIndex = 7;
-                Parent = ToggleInner;
-            });
-            Library:AddToRegistry(Knob, { BackgroundColor3 = 'FontColor' })
-            SetCorner(Knob, UDim.new(1, 0))
-        end
+        local Knob = Library:Create('Frame', {
+            BackgroundColor3 = Library.FontColor;
+            BorderSizePixel = 0;
+            Position = UDim2.fromOffset(2, 2);
+            Size = UDim2.fromOffset(ControlHeight - 4, ControlHeight - 4);
+            Visible = Style == 'ToggleSwitch';
+            ZIndex = 7;
+            Parent = ToggleInner;
+        });
+        Library:AddToRegistry(Knob, {
+            BackgroundColor3 = function()
+                return ResolveSkinColor(Library:GetSkinOption('ToggleKnobColor'), Library.FontColor)
+            end
+        })
+        SetCorner(Knob, UDim.new(1, 0))
 
         local ToggleLabel = Library:CreateLabel({
             Position = UDim2.fromOffset(ControlWidth + 6, 0);
@@ -6465,10 +6572,11 @@ do
                 return On and Library:GetDarkerColor(Toggle.AccentColor or Library.AccentColor) or Library.OutlineColor
             end;
 
-            if CheckMark then
-                CheckMark.Visible = On
-            end
-            if Knob then
+            local DisplayStyle = Toggle.ControlStyle or Style
+            CheckMark.Visible = DisplayStyle == 'Checkbox' and On or false
+            Knob.Visible = DisplayStyle == 'ToggleSwitch'
+            if DisplayStyle == 'ToggleSwitch' then
+                Knob.Size = UDim2.fromOffset(ControlHeight - 4, ControlHeight - 4)
                 TweenService:Create(Knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
                     Position = UDim2.fromOffset(On and (ControlWidth - ControlHeight) or 2, 2)
                 }):Play()
@@ -6552,8 +6660,93 @@ do
         Toggle.Container = Container;
         Toggle.Outer = ToggleOuter;
         Toggle.Inner = ToggleInner;
+        Toggle.CheckMark = CheckMark;
+        Toggle.Knob = Knob;
         Toggle.Row = Row;
         Toggle.Text = Toggle.Text or Info.Text or '';
+        function Toggle:ApplySkinStyle()
+            local Desired = Style
+            if Style == 'Toggle' then
+                local SkinToggle = Library:GetSkinOption('ToggleStyle', 'Default')
+                if SkinToggle == 'Checkbox' then
+                    Desired = 'Checkbox'
+                elseif SkinToggle == 'Switch' or SkinToggle == 'ToggleSwitch' then
+                    Desired = 'ToggleSwitch'
+                end
+            end
+            local SkinDriven = Desired ~= Style
+            local SkinToggleStyle = Library:GetSkinOption('ToggleStyle', 'Default')
+            local AlignRight = SkinToggleStyle == 'Checkbox' or SkinToggleStyle == 'Switch' or SkinToggleStyle == 'ToggleSwitch'
+            Toggle.ControlStyle = Desired
+            Toggle.RightAligned = AlignRight
+            local W, H = 13, 13
+            if Desired == 'Checkbox' then
+                W, H = 14, 14
+            elseif Desired == 'ToggleSwitch' then
+                W, H = 28, 14
+            end
+            ControlWidth, ControlHeight = W, H
+            Row.Size = UDim2.new(1, -4, 0, H)
+            ToggleOuter.Size = UDim2.fromOffset(W, H)
+            local Radius = tonumber(Library:GetSkinOption('ToggleCornerRadius'))
+            if SkinDriven then
+                ToggleOuter.BackgroundTransparency = 1
+                ToggleOuter.BorderSizePixel = 0
+                ToggleInner.Position = UDim2.new(0, 0, 0, 0)
+                ToggleInner.Size = UDim2.new(1, 0, 1, 0)
+                if Desired == 'ToggleSwitch' then
+                    SetCorner(ToggleOuter, UDim.new(1, 0))
+                    SetCorner(ToggleInner, UDim.new(1, 0))
+                    ToggleInner.BorderSizePixel = 0
+                else
+                    SetCorner(ToggleOuter, UDim.new(0, 0))
+                    SetCorner(ToggleInner, Radius and UDim.new(0, Radius) or Library.CornerRadius)
+                    ToggleInner.BorderSizePixel = 1
+                end
+            else
+                ToggleOuter.BackgroundTransparency = 0
+                ToggleOuter.BorderSizePixel = 1
+                ToggleInner.Position = Style == 'Toggle' and UDim2.new(0, 0, 0, 0) or UDim2.new(0, 1, 0, 1)
+                ToggleInner.Size = Style == 'Toggle' and UDim2.new(1, 0, 1, 0) or UDim2.new(1, -2, 1, -2)
+                ToggleInner.BorderSizePixel = Style == 'Toggle' and 0 or 1
+                if Style == 'ToggleSwitch' then
+                    SetCorner(ToggleOuter, UDim.new(1, 0))
+                    SetCorner(ToggleInner, UDim.new(1, 0))
+                else
+                    SetCorner(ToggleOuter, Library.CornerRadius)
+                    SetCorner(ToggleInner, (Style == 'Checkbox' and Radius) and UDim.new(0, Radius) or Library.CornerRadius)
+                end
+            end
+            CheckMark.TextSize = math.max(math.min(H - 3, Library.FontSize), 8)
+            Knob.Size = UDim2.fromOffset(H - 4, H - 4)
+            local IconSize = tonumber(Toggle.IconSize) or 13
+            local IconOffset = 0
+            if AlignRight then
+                ToggleOuter.AnchorPoint = Vector2.new(1, 0.5)
+                ToggleOuter.Position = UDim2.new(1, 0, 0.5, 0)
+                if Toggle.IconObject then
+                    IconOffset = IconSize + 4
+                    Toggle.IconObject.Position = UDim2.new(0, 0, 0.5, 0)
+                end
+                ToggleLabel.Position = UDim2.fromOffset(IconOffset, 0)
+                ToggleLabel.Size = UDim2.new(1, -(W + 12 + IconOffset), 1, 0)
+                ToggleLabel.TextXAlignment = Enum.TextXAlignment.Left
+            else
+                ToggleOuter.AnchorPoint = Vector2.new(0, 0)
+                ToggleOuter.Position = UDim2.new(0, 0, 0, 0)
+                if Toggle.IconObject then
+                    IconOffset = IconSize + 2
+                    Toggle.IconObject.Position = UDim2.new(0, W + 6, 0.5, 0)
+                end
+                ToggleLabel.Position = UDim2.fromOffset(W + 6 + IconOffset, 0)
+                ToggleLabel.Size = UDim2.new(1, -(W + 6 + IconOffset), 1, 0)
+            end
+            if Groupbox and Groupbox.Resize then
+                Groupbox:Resize()
+            end
+            Toggle:Display()
+            return Toggle
+        end
         Library:AddComponentAPI(Toggle, {
             Frame = Row;
             Label = ToggleLabel;
@@ -6564,14 +6757,26 @@ do
             IconSize = 13;
             OnIcon = function(Self, Icon, HasIcon)
                 local Size = tonumber(Self.IconSize) or 13
-                local Offset = HasIcon and (Size + 2) or 0
-                ToggleLabel.Position = UDim2.fromOffset(ControlWidth + 6 + Offset, 0)
-                ToggleLabel.Size = UDim2.new(1, -(ControlWidth + 6 + Offset), 1, 0)
-                if Icon then
-                    Icon.AnchorPoint = Vector2.new(0, 0.5)
-                    Icon.Position = UDim2.new(0, ControlWidth + 6, 0.5, 0)
-                    Icon.Size = UDim2.fromOffset(Size, Size)
-                    Icon.ZIndex = 9
+                if Toggle.RightAligned then
+                    local Offset = HasIcon and (Size + 4) or 0
+                    ToggleLabel.Position = UDim2.fromOffset(Offset, 0)
+                    ToggleLabel.Size = UDim2.new(1, -(ControlWidth + 12 + Offset), 1, 0)
+                    if Icon then
+                        Icon.AnchorPoint = Vector2.new(0, 0.5)
+                        Icon.Position = UDim2.new(0, 0, 0.5, 0)
+                        Icon.Size = UDim2.fromOffset(Size, Size)
+                        Icon.ZIndex = 9
+                    end
+                else
+                    local Offset = HasIcon and (Size + 2) or 0
+                    ToggleLabel.Position = UDim2.fromOffset(ControlWidth + 6 + Offset, 0)
+                    ToggleLabel.Size = UDim2.new(1, -(ControlWidth + 6 + Offset), 1, 0)
+                    if Icon then
+                        Icon.AnchorPoint = Vector2.new(0, 0.5)
+                        Icon.Position = UDim2.new(0, ControlWidth + 6, 0.5, 0)
+                        Icon.Size = UDim2.fromOffset(Size, Size)
+                        Icon.ZIndex = 9
+                    end
                 end
             end;
             SetColor = function(Self, Color)
@@ -6630,6 +6835,7 @@ do
         };
 
         local SliderTitle = nil
+        local SliderValueLabel = nil
         local IsCompact = CompactOverride or Info.Compact
         if not IsCompact then
             SliderTitle = Library:CreateLabel({
@@ -6640,6 +6846,34 @@ do
                 TextYAlignment = Enum.TextYAlignment.Bottom;
                 ZIndex = 5;
                 Parent = Container;
+            });
+            SliderValueLabel = Library:CreateLabel({
+                Name = 'Value';
+                BackgroundTransparency = 1;
+                AnchorPoint = Vector2.new(1, 0);
+                Position = UDim2.new(1, 0, 0, 0);
+                Size = UDim2.new(0, 0, 1, 0);
+                AutomaticSize = Enum.AutomaticSize.X;
+                TextSize = math.max(Library.FontSize - 1, 8);
+                Text = '';
+                TextXAlignment = Enum.TextXAlignment.Right;
+                TextYAlignment = Enum.TextYAlignment.Center;
+                Visible = false;
+                ZIndex = 7;
+                Parent = SliderTitle;
+            });
+            Library:AddToRegistry(SliderValueLabel, {
+                TextColor3 = function()
+                    return ResolveSkinColor(Library:GetSkinOption('SliderValueColor'), Library.FontColor)
+                end;
+                BackgroundColor3 = function()
+                    return ResolveSkinColor(Library:GetSkinOption('SliderValueBadgeColor'), Library.MainColor)
+                end;
+            });
+            Library:Create('UIPadding', {
+                PaddingLeft = UDim.new(0, 0);
+                PaddingRight = UDim.new(0, 0);
+                Parent = SliderValueLabel;
             });
             AddGap(Container, 3);
         end
@@ -6680,6 +6914,40 @@ do
         Library:AddToRegistry(Fill, {
             BackgroundColor3 = 'AccentColor';
         });
+        local Track = Library:Create('Frame', {
+            Name = 'Track';
+            BackgroundColor3 = Library.MainColor;
+            BorderSizePixel = 0;
+            AnchorPoint = Vector2.new(0, 0.5);
+            Position = UDim2.new(0, 0, 0.5, 0);
+            Size = UDim2.new(1, 0, 0, 14);
+            Visible = false;
+            ZIndex = 6;
+            Parent = SliderInner;
+        });
+        Library:AddToRegistry(Track, {
+            BackgroundColor3 = function()
+                return ResolveSkinColor(Library:GetSkinOption('SliderTrackColor'), Library.MainColor)
+            end;
+        });
+        Library:SetCorner(Track, UDim.new(1, 0));
+        local Knob = Library:Create('Frame', {
+            Name = 'Knob';
+            BackgroundColor3 = Library.FontColor;
+            BorderSizePixel = 0;
+            AnchorPoint = Vector2.new(0.5, 0.5);
+            Position = UDim2.new(0, 0, 0.5, 0);
+            Size = UDim2.fromOffset(10, 10);
+            Visible = false;
+            ZIndex = 8;
+            Parent = Track;
+        });
+        Library:AddToRegistry(Knob, {
+            BackgroundColor3 = function()
+                return ResolveSkinColor(Library:GetSkinOption('SliderKnobColor'), Library.FontColor)
+            end;
+        });
+        Library:SetCorner(Knob, UDim.new(1, 0));
         local DisplayLabel = Library:CreateLabel({
             Size = UDim2.new(1, 0, 1, 0);
             TextSize = Library.FontSize;
@@ -6719,8 +6987,10 @@ do
         end;
 
         function Slider:Display()
-            if SliderInner.AbsoluteSize.X > 0 then
-                Slider.MaxSize = SliderInner.AbsoluteSize.X
+            local Slim = Slider.Slim == true
+            local TrackWidth = Slim and Track.AbsoluteSize.X or SliderInner.AbsoluteSize.X
+            if TrackWidth and TrackWidth > 0 then
+                Slider.MaxSize = TrackWidth
             end
 
             local Suffix = Info.Suffix or '';
@@ -6729,7 +6999,16 @@ do
                 Formatted = Info.FormatDisplayValue(Slider, Slider.Value)
             end
 
-            if Formatted ~= nil then
+            if Slim then
+                DisplayLabel.Text = ''
+                if SliderValueLabel then
+                    if Formatted ~= nil then
+                        SliderValueLabel.Text = tostring(Formatted)
+                    else
+                        SliderValueLabel.Text = tostring(Slider.Value) .. Suffix
+                    end
+                end
+            elseif Formatted ~= nil then
                 DisplayLabel.Text = tostring(Formatted)
             elseif IsCompact then
                 DisplayLabel.Text = Info.Text .. ': ' .. tostring(Slider.Value) .. Suffix
@@ -6741,6 +7020,9 @@ do
 
             local X = math.ceil(Library:MapValue(Slider.Value, Slider.Min, Slider.Max, 0, Slider.MaxSize));
             Fill.Size = UDim2.new(0, X, 1, 0);
+            if Slim then
+                Knob.Position = UDim2.new(0, X, 0.5, 0)
+            end
         end;
         function Slider:StartEditing()
             if Slider.Enabled == false then
@@ -6760,9 +7042,10 @@ do
                     Slider:SetValue(Num)
                 end
             end
-            Slider.Editing = false
+                        Slider.Editing = false
             EditBox.Visible = false
-            DisplayLabel.Visible = true
+            DisplayLabel.Visible = not Slider.Slim
+
             Library:AttemptSave()
         end)
         function Slider:OnChanged(Func)
@@ -6864,6 +7147,58 @@ do
         Slider.Inner = SliderInner
         Slider.Fill = Fill
         Slider.Label = SliderTitle
+        Slider.Track = Track
+        Slider.Knob = Knob
+        Slider.ValueLabel = SliderValueLabel
+        function Slider:ApplySkinStyle()
+            local WantSlim = SliderTitle ~= nil and Library:GetSkinOption('SliderStyle', 'Default') == 'Slim'
+            Slider.Slim = WantSlim
+            if WantSlim then
+                local TrackHeight = tonumber(Library:GetSkinOption('SliderTrackHeight', 4)) or 4
+                TrackHeight = math.clamp(TrackHeight, 1, 13)
+                local KnobOn = Library:GetSkinOption('SliderKnob', true) ~= false
+                local KnobSize = tonumber(Library:GetSkinOption('SliderKnobSize', 10)) or 10
+                SliderOuter.BackgroundTransparency = 1
+                SliderInner.BackgroundTransparency = 1
+                SliderTitle.Size = UDim2.new(1, 0, 0, 15)
+                SliderTitle.TextYAlignment = Enum.TextYAlignment.Center
+                DisplayLabel.Visible = false
+                Track.Visible = true
+                Track.Size = UDim2.new(1, 0, 0, TrackHeight)
+                Fill.Parent = Track
+                Fill.Size = UDim2.new(0, 0, 1, 0)
+                Knob.Visible = KnobOn
+                Knob.Size = UDim2.fromOffset(KnobSize, KnobSize)
+                if SliderValueLabel then
+                    SliderValueLabel.Visible = true
+                    local Badge = Library:GetSkinOption('SliderValueBadge', false) == true
+                    SliderValueLabel.BackgroundTransparency = Badge and 0 or 1
+                    local Pad = SliderValueLabel:FindFirstChildOfClass('UIPadding')
+                    if Pad then
+                        Pad.PaddingLeft = UDim.new(0, Badge and 5 or 0)
+                        Pad.PaddingRight = UDim.new(0, Badge and 5 or 0)
+                    end
+                    Library:SetCorner(SliderValueLabel, UDim.new(0, Badge and 4 or 0))
+                end
+            else
+                SliderOuter.BackgroundTransparency = 0
+                SliderInner.BackgroundTransparency = 0
+                Track.Visible = false
+                Knob.Visible = false
+                Fill.Parent = SliderInner
+                Fill.Size = UDim2.new(0, 0, 1, 0)
+                DisplayLabel.Visible = true
+                if SliderTitle then
+                    SliderTitle.Size = UDim2.new(1, 0, 0, 10)
+                    SliderTitle.TextYAlignment = Enum.TextYAlignment.Bottom
+                end
+                if SliderValueLabel then
+                    SliderValueLabel.Visible = false
+                end
+            end
+            Slider:Display()
+            return Slider
+        end
         Library:AddComponentAPI(Slider, {
             Frame = SliderOuter;
             ExtraFrames = { SliderTitle };
@@ -7455,18 +7790,26 @@ do
         local Container = Groupbox.Container;
 
         local DropdownLabel = nil
+        local DropdownRow = nil
         local RelativeOffset = 0;
         if not Info.Compact then
+            DropdownRow = Library:Create('Frame', {
+                Name = 'DropdownRow';
+                BackgroundTransparency = 1;
+                Size = UDim2.new(1, 0, 0, 33);
+                ZIndex = 1;
+                Parent = Container;
+            });
             DropdownLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 10);
+                Position = UDim2.new(0, 0, 0, 0);
                 TextSize = Library.FontSize;
                 Text = Info.Text;
                 TextXAlignment = Enum.TextXAlignment.Left;
                 TextYAlignment = Enum.TextYAlignment.Bottom;
                 ZIndex = 5;
-                Parent = Container;
+                Parent = DropdownRow;
             });
-            Groupbox:AddBlank(3);
         end
 
         for _, Element in next, Container:GetChildren() do
@@ -7478,9 +7821,10 @@ do
         local DropdownOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
+            Position = DropdownRow and UDim2.new(0, 0, 0, 13) or UDim2.new(0, 0, 0, 0);
             Size = UDim2.new(1, -4, 0, 20);
             ZIndex = 5;
-            Parent = Container;
+            Parent = DropdownRow or Container;
         });
         Library:AddToRegistry(DropdownOuter, {
             BorderColor3 = 'Black';
@@ -7547,12 +7891,19 @@ do
         end;
 
         local function RecalculateListSize(YSize)
-            ListOuter.Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, YSize or (MAX_DROPDOWN_ITEMS * 20 + SearchOffset + 2))
+            local Width = DropdownOuter.AbsoluteSize.X
+            if not Width or Width <= 0 then
+                Width = DropdownOuter.Size.X.Offset
+            end
+            ListOuter.Size = UDim2.fromOffset(Width, YSize or (MAX_DROPDOWN_ITEMS * 20 + SearchOffset + 2))
         end;
         RecalculateListPosition();
         RecalculateListSize();
 
         DropdownOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(RecalculateListPosition);
+        DropdownOuter:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
+            RecalculateListSize()
+        end);
 
         local ListInner = Library:Create('Frame', {
             BackgroundColor3 = Library.MainColor;
@@ -8012,10 +8363,40 @@ do
         Dropdown.Outer = DropdownOuter
         Dropdown.Inner = DropdownInner
         Dropdown.Label = DropdownLabel
+        Dropdown.Row = DropdownRow
         Dropdown.Text = Info.Text
+        local function ApplyDropdownSkin()
+            if not DropdownRow then
+                return Dropdown
+            end
+            local Inline = Library:GetSkinOption('DropdownStyle', 'Default') == 'Inline'
+            Dropdown.Inline = Inline
+            if Inline then
+                DropdownRow.Size = UDim2.new(1, 0, 0, 20)
+                DropdownLabel.Position = UDim2.new(0, 0, 0, 0)
+                DropdownLabel.Size = UDim2.new(0.42, 0, 1, 0)
+                DropdownLabel.TextYAlignment = Enum.TextYAlignment.Center
+                DropdownOuter.Position = UDim2.new(0.44, 2, 0, 0)
+                DropdownOuter.Size = UDim2.new(0.56, -6, 0, 20)
+            else
+                DropdownRow.Size = UDim2.new(1, 0, 0, 33)
+                DropdownLabel.Position = UDim2.new(0, 0, 0, 0)
+                DropdownLabel.Size = UDim2.new(1, 0, 0, 10)
+                DropdownLabel.TextYAlignment = Enum.TextYAlignment.Bottom
+                DropdownOuter.Position = UDim2.new(0, 0, 0, 13)
+                DropdownOuter.Size = UDim2.new(1, -4, 0, 20)
+            end
+            if Groupbox and Groupbox.Resize then
+                Groupbox:Resize()
+            end
+            return Dropdown
+        end
         Library:AddComponentAPI(Dropdown, {
             Frame = DropdownOuter;
-            ExtraFrames = { DropdownLabel };
+            ExtraFrames = { DropdownRow, DropdownLabel };
+            OnSkin = function()
+                ApplyDropdownSkin()
+            end;
             Label = DropdownLabel;
             Groupbox = Groupbox;
             ColorTarget = DropdownInner;
@@ -15587,6 +15968,9 @@ function Library:CreateWindow(...)
     end)
 
 
+    local function GetSidebarBackdropColor()
+        return ResolveSkinColor(Library:GetSkinOption('SidebarColor'), GetRoleColor('TabBarColor'))
+    end
     local TabBarOuter = Library:Create('Frame', {
         BackgroundColor3 = GetRoleColor('TabBarColor');
         BorderColor3 = Library.OutlineColor;
@@ -15596,7 +15980,7 @@ function Library:CreateWindow(...)
         Parent = Inner;
     });
     Library:AddToRegistry(TabBarOuter, {
-        BackgroundColor3 = 'TabBarColor';
+        BackgroundColor3 = GetSidebarBackdropColor;
         BorderColor3 = 'OutlineColor';
     });
     local TabBarInner = Library:Create('ScrollingFrame', {
@@ -15617,7 +16001,7 @@ function Library:CreateWindow(...)
     });
     TabBarInner:SetAttribute('TabScroll', true)
     Library:AddToRegistry(TabBarInner, {
-        BackgroundColor3 = 'TabBarColor';
+        BackgroundColor3 = GetSidebarBackdropColor;
         ScrollBarImageColor3 = 'AccentColor';
     });
     Library:MakeWheelScrollable(TabBarInner)
@@ -15690,6 +16074,22 @@ function Library:CreateWindow(...)
         SidebarHeaderHeight = 0;
         ContentOffset = 0;
     }
+    local SidebarDivider = Library:Create('Frame', {
+        Name = 'SidebarDivider';
+        BackgroundColor3 = Library.OutlineColor;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, TabSidebarWidth, 0, 0);
+        Size = UDim2.new(0, 1, 1, 0);
+        Visible = false;
+        ZIndex = 3;
+        Parent = Inner;
+    });
+    Library:AddToRegistry(SidebarDivider, {
+        BackgroundColor3 = function()
+            return ResolveSkinColor(Library:GetSkinOption('SidebarDividerColor'), Library.OutlineColor)
+        end;
+    });
+    Chrome.SidebarDivider = SidebarDivider
     local TopBarHeight = 25
     local UpdatingSearch = false
     local ApplyTabFilter
@@ -15912,6 +16312,7 @@ function Library:CreateWindow(...)
     end)
 
     Chrome.TopBrand = TopBrand;
+    Chrome.SidebarDivider = SidebarDivider;
     Chrome.TopBrandIcon = TopBrandIcon;
     Chrome.TopBrandLabel = TopBrandLabel;
     Chrome.SidebarHeader = SidebarHeader;
@@ -16016,8 +16417,8 @@ function Library:CreateWindow(...)
         })
         local SectionLabel = Library:CreateLabel({
             BackgroundTransparency = 1;
-            Position = UDim2.new(0, 10, 0, 4);
-            Size = UDim2.new(1, -10, 0, 14);
+            Position = UDim2.new(0, 12, 0, 4);
+            Size = UDim2.new(1, -12, 0, 14);
             Text = tostring(SectionName):upper();
             TextSize = math.max(Library.FontSize - 3, 9);
             TextXAlignment = Enum.TextXAlignment.Left;
@@ -16027,10 +16428,10 @@ function Library:CreateWindow(...)
         local SectionData = Library.RegistryMap[SectionLabel]
         if SectionData then
             SectionData.Properties.TextColor3 = function()
-                return Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
+                return Library.FontColor:Lerp(Library.BackgroundColor, 0.58)
             end
         end
-        SectionLabel.TextColor3 = Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
+        SectionLabel.TextColor3 = Library.FontColor:Lerp(Library.BackgroundColor, 0.58)
         local Entry = { Name = SectionName; Frame = SectionFrame; Label = SectionLabel; Tabs = {} }
         Window.SectionMap[SectionName] = Entry
         table.insert(Chrome.SectionLabels, Entry)
@@ -16095,10 +16496,34 @@ function Library:CreateWindow(...)
         end
     end
 
+    local function IsFlushSidebar()
+        return Library:GetSkinOption('SidebarFlush', false) == true and IsSidebarLayout()
+    end
+
     local function ApplySidebarGeometry()
         local T = TopBarHeight or 25
         local TopStart = T > 0 and T + 4 or 4
         local Edge = TopStart + 8
+        local Flush = IsFlushSidebar()
+        local Divider = Flush and Library:GetSkinOption('SidebarDivider', false) == true and 1 or 0
+        if Flush then
+            if TabLayout == 'LeftSidebar' then
+                SetFramePosition(TabBarOuter, UDim2.new(0, 0, 0, 0))
+                SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, 0))
+                SetFramePosition(MainSectionOuter, UDim2.new(0, TabSidebarWidth + Divider, 0, 0))
+                SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + Divider), 1, 0))
+                SidebarDivider.Position = UDim2.new(0, TabSidebarWidth, 0, 0)
+            else
+                SetFramePosition(TabBarOuter, UDim2.new(1, -TabSidebarWidth, 0, 0))
+                SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, 0))
+                SetFramePosition(MainSectionOuter, UDim2.new(0, 0, 0, 0))
+                SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + Divider), 1, 0))
+                SidebarDivider.Position = UDim2.new(1, -(TabSidebarWidth + 1), 0, 0)
+            end
+            SidebarDivider.Visible = Divider > 0
+            return
+        end
+        SidebarDivider.Visible = false
         if TabLayout == 'LeftSidebar' then
             SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, TopStart))
             SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, -Edge))
@@ -16128,8 +16553,10 @@ function Library:CreateWindow(...)
                 TabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
             end
             SetListPadding(math.max(TabPadding or 0, 4))
-            SetFramePosition(TabArea, UDim2.fromOffset(4, 4))
-            SetFrameSize(TabArea, UDim2.new(1, -8, 1, -8))
+            local Inset = tonumber(Library:GetSkinOption('SidebarInset', 4)) or 4
+            Inset = math.clamp(Inset, 0, 32)
+            SetFramePosition(TabArea, UDim2.fromOffset(Inset, 4))
+            SetFrameSize(TabArea, UDim2.new(1, -Inset * 2, 1, -8))
             local ContentHeight = TabListLayout.AbsoluteContentSize.Y or 0
             SetCanvasSize(TabBarInner, UDim2.fromOffset(0, ContentHeight + 8))
             local ViewHeight = TabBarInner.AbsoluteSize.Y or 0
@@ -16202,18 +16629,27 @@ function Library:CreateWindow(...)
         if TabBarInner.Size.Y.Offset ~= -HeaderHeight then
             TabBarInner.Size = UDim2.new(1, 0, 1, -HeaderHeight)
         end
+        local Flush = IsFlushSidebar()
+        local ShowBorder = Library.Outlines ~= false
+        TabBarOuter:SetAttribute('LibraryBorderSize', Flush and 0 or nil)
+        MainSectionOuter:SetAttribute('LibraryBorderSize', Flush and 0 or nil)
+        TabBarOuter.BorderSizePixel = Flush and 0 or (ShowBorder and 1 or 0)
+        MainSectionOuter.BorderSizePixel = Flush and 0 or (ShowBorder and 1 or 0)
         if Sidebar then
             ApplySidebarGeometry()
-        elseif IsBelowLayout() then
-            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 1, -37))
-            SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
-            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, TopStart))
-            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -(TopStart + 41)))
         else
-            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, TopBarTop))
-            SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
-            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, TopBarTop + 33))
-            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -(TopBarTop + 41)))
+            SidebarDivider.Visible = false
+            if IsBelowLayout() then
+                SetFramePosition(TabBarOuter, UDim2.new(0, 8, 1, -37))
+                SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
+                SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, TopStart))
+                SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -(TopStart + 41)))
+            else
+                SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, TopBarTop))
+                SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
+                SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, TopBarTop + 33))
+                SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -(TopBarTop + 41)))
+            end
         end
 
         if Sidebar then
@@ -16285,22 +16721,40 @@ function Library:CreateWindow(...)
         local HasIcon = type(IconName) == 'string' and IconName ~= ''
         local FontSize = Library.FontSize + 1
         local TextWidth = Library:GetTextBounds(Display, Library.Font, FontSize)
+        local Align = Library:GetSkinOption('ActiveTabHeaderAlign', 'Center')
         if ShowTop then
             local Width = math.ceil(TextWidth + (HasIcon and 24 or 0) + 14)
             TopTabHeader.Size = UDim2.new(0, Width, 0, TopBarHeight)
+            if Align == 'Left' then
+                local Left = 0
+                if IsFlushSidebar() then
+                    Left = TabSidebarWidth + (Library:GetSkinOption('SidebarDivider', false) == true and 1 or 0)
+                end
+                Left = Left + (tonumber(Library:GetSkinOption('ActiveTabHeaderInset', 14)) or 14)
+                TopTabHeader.AnchorPoint = Vector2.new(0, 0)
+                TopTabHeader.Position = UDim2.new(0, Left, 0, 0)
+            else
+                TopTabHeader.AnchorPoint = Vector2.new(0.5, 0)
+                TopTabHeader.Position = UDim2.new(0.5, 0, 0, 0)
+            end
             TopTabHeaderIcon.Visible = HasIcon
             if HasIcon then
-                TopTabHeaderIcon.Position = UDim2.new(0, 2, 0.5, 0)
+                TopTabHeaderIcon.Position = UDim2.new(0, 0, 0.5, 0)
                 Library:SetIcon(TopTabHeaderIcon, IconName, IconFallback or '•')
             end
             TopTabHeaderLabel.Text = Display
             TopTabHeaderLabel.Position = UDim2.new(0, HasIcon and 22 or 0, 0, 0)
             TopTabHeaderLabel.Size = UDim2.new(1, HasIcon and -22 or 0, 1, 0)
-            TopTabHeaderLabel.TextXAlignment = HasIcon and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
+            TopTabHeaderLabel.TextXAlignment = (HasIcon or Align == 'Left') and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
         end
         if ShowContent then
             local Width = math.ceil(TextWidth + (HasIcon and 26 or 0) + 20)
-            ContentHeader.Size = UDim2.new(0, Width, 0, 26)
+            local HeaderHeight = tonumber(Library:GetSkinOption('ContentHeaderHeight', 26)) or 26
+            local HeaderInset = tonumber(Library:GetSkinOption('ContentHeaderInset', 8)) or 8
+            local HeaderRadius = tonumber(Library:GetSkinOption('ContentHeaderCornerRadius', 7)) or 7
+            ContentHeader.Position = UDim2.new(0, HeaderInset, 0, 6)
+            ContentHeader.Size = UDim2.new(0, Width, 0, HeaderHeight)
+            Library:SetCorner(ContentHeader, UDim.new(0, HeaderRadius))
             ContentHeaderIcon.Visible = HasIcon
             if HasIcon then
                 ContentHeaderIcon.Position = UDim2.new(0, 9, 0.5, 0)
@@ -16344,16 +16798,25 @@ function Library:CreateWindow(...)
         SidebarBrand.Visible = SidebarBrandVisible
         if HasBrand then
             local BrandLabelText = tostring(BrandText or '')
+            local BrandTextSize = tonumber(Library:GetSkinOption('BrandSize')) or (Library.FontSize + 1)
+            local BrandIconSize = tonumber(Library:GetSkinOption('BrandIconSize')) or 16
+            local BrandFontName = Library:GetSkinOption('BrandFont')
             for _, Part in next, { { TopBrand; TopBrandIcon; TopBrandLabel }; { SidebarBrand; SidebarBrandIcon; SidebarBrandLabel } } do
                 local Frame, Icon, Label = Part[1], Part[2], Part[3]
                 Label.Text = BrandLabelText
+                Label.TextSize = BrandTextSize
+                if type(BrandFontName) == 'string' then
+                    Label.Font = ResolveFont(BrandFontName)
+                end
                 local HasBrandIcon = type(BrandIcon) == 'string' and BrandIcon ~= ''
                 Icon.Visible = HasBrandIcon
+                Icon.Size = UDim2.fromOffset(BrandIconSize, BrandIconSize)
+                Icon.TextSize = BrandIconSize
                 if HasBrandIcon then
                     Library:SetIcon(Icon, BrandIcon, BrandFallback)
                     Icon.Position = UDim2.new(0, 0, 0.5, 0)
-                    Label.Position = UDim2.new(0, 24, 0, 0)
-                    Label.Size = UDim2.new(1, -24, 1, 0)
+                    Label.Position = UDim2.new(0, BrandIconSize + 8, 0, 0)
+                    Label.Size = UDim2.new(1, -(BrandIconSize + 8), 1, 0)
                 else
                     Label.Position = UDim2.new(0, 0, 0, 0)
                     Label.Size = UDim2.new(1, 0, 1, 0)
@@ -16374,9 +16837,13 @@ function Library:CreateWindow(...)
             end
         end
         if TopBrandVisible then
-            TopBrand.Position = UDim2.new(0, 14, 0, 0)
+            local TopBrandInset = tonumber(Library:GetSkinOption('TopBrandInset', 14)) or 14
+            TopBrand.Position = UDim2.new(0, TopBrandInset, 0, 0)
             TopBrand.Size = UDim2.new(0, 220, 0, T)
         end
+        local BrandHeight = tonumber(Library:GetSkinOption('SidebarBrandHeight', 38)) or 38
+        local BrandInset = tonumber(Library:GetSkinOption('SidebarBrandInset', 12)) or 12
+        local SearchInset = tonumber(Library:GetSkinOption('SidebarSearchInset', 10)) or 10
 
         local SearchPosition = Library:GetSkinOption('SearchPosition')
         local SearchPlaceholder = Library:GetSkinOption('SearchPlaceholder')
@@ -16392,19 +16859,24 @@ function Library:CreateWindow(...)
             TopSearchInput.PlaceholderText = Placeholder
         end
         if TopSearchVisible then
+            local SearchWidth = tonumber(Library:GetSkinOption('TopSearchWidth', 150)) or 150
+            local SearchHeight = tonumber(Library:GetSkinOption('TopSearchHeight', 24)) or 24
+            local SearchRight = tonumber(Library:GetSkinOption('TopSearchRight', 14)) or 14
             TopSearchBox.AnchorPoint = Vector2.new(1, 0.5)
-            TopSearchBox.Position = UDim2.new(1, -14, 0, T / 2)
-            TopSearchBox.Size = UDim2.new(0, 150, 0, 24)
+            TopSearchBox.Position = UDim2.new(1, -SearchRight, 0, T / 2)
+            TopSearchBox.Size = UDim2.new(0, SearchWidth, 0, SearchHeight)
         end
 
         local HeaderHeight = 0
         local RowY = 0
         if SidebarBrandVisible then
-            RowY = RowY + 38
+            SidebarBrand.Position = UDim2.new(0, BrandInset, 0, 0)
+            SidebarBrand.Size = UDim2.new(1, -BrandInset * 2, 0, BrandHeight)
+            RowY = RowY + BrandHeight
         end
         if SidebarSearchVisible then
-            SidebarSearchBox.Position = UDim2.new(0, 10, 0, RowY + 5)
-            SidebarSearchBox.Size = UDim2.new(1, -20, 0, 28)
+            SidebarSearchBox.Position = UDim2.new(0, SearchInset, 0, RowY + 5)
+            SidebarSearchBox.Size = UDim2.new(1, -SearchInset * 2, 0, 28)
             RowY = RowY + 38
         end
         if RowY > 0 then
@@ -16414,10 +16886,22 @@ function Library:CreateWindow(...)
         SidebarHeader.Size = UDim2.new(1, 0, 0, HeaderHeight)
 
         local Mode = Library:GetSkinOption('ActiveTabHeader')
-        local ContentOffset = Mode == 'Content' and 34 or 0
-        Chrome.ContentOffset = ContentOffset
-        TabContainer.Position = UDim2.new(0, 8, 0, 8 + ContentOffset)
-        TabContainer.Size = UDim2.new(1, -16, 1, -(16 + ContentOffset))
+        local Flush = IsFlushSidebar()
+        local Top = 8 + (Mode == 'Content' and 34 or 0)
+        if Flush then
+            if T > 0 then
+                Top = T + 4
+            elseif Mode == 'Content' then
+                local HeaderTop = 6
+                local HeaderSize = tonumber(Library:GetSkinOption('ContentHeaderHeight', 26)) or 26
+                Top = HeaderTop + HeaderSize + 6
+            else
+                Top = 4
+            end
+        end
+        Chrome.ContentOffset = Top - 8
+        TabContainer.Position = UDim2.new(0, 8, 0, Top)
+        TabContainer.Size = UDim2.new(1, -16, 1, -(Top + 8))
 
         ApplyTabLayout()
         UpdateActiveTabHeader()
@@ -16718,6 +17202,7 @@ function Library:CreateWindow(...)
                 end
                 Library:SetCorner(TabButton, UDim.new(0, OffsetRadius))
                 TabButtonLabel.TextXAlignment = Enum.TextXAlignment.Left
+                TabButtonLabel.TextSize = math.max(Library.FontSize, 8)
                 local LabelX = HasIcon and 28 or 12
                 TabButtonLabel.Position = UDim2.new(0, LabelX, 0, 0)
                 TabButtonLabel.Size = UDim2.new(1, -LabelX - 4, 1, -1)
@@ -16751,6 +17236,7 @@ function Library:CreateWindow(...)
                     Library:SetCorner(TabButton, Library.CornerRadius)
                 end
                 TabButtonLabel.TextXAlignment = Enum.TextXAlignment.Center
+                TabButtonLabel.TextSize = Library.FontSize + 2
                 if HasIcon then
                     TabButtonLabel.Position = UDim2.new(0, 16, 0, 0)
                     TabButtonLabel.Size = UDim2.new(1, -16, 1, -1)
@@ -18053,8 +18539,12 @@ function Library:CreateWindow(...)
 
     function Window:SetCornerRadius(Radius)
         Window.CornerRadius = Radius
-        for _, Frame in next, { Outer, Inner, TabBarOuter, MainSectionOuter, MainSectionInner, TabContainer } do
+        local Flush = IsFlushSidebar()
+        for _, Frame in next, { Outer, Inner } do
             Library:SetCorner(Frame, Radius)
+        end
+        for _, Frame in next, { TabBarOuter, MainSectionOuter, MainSectionInner, TabContainer } do
+            Library:SetCorner(Frame, Flush and 0 or Radius)
         end
         return Window
     end
