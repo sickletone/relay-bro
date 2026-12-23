@@ -14525,6 +14525,7 @@ do
     local WatermarkInner = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
         BorderSizePixel = 0;
+        ClipsDescendants = true;
         Size = UDim2.new(1, 0, 1, 0);
         ZIndex = 201;
         Parent = WatermarkOuter;
@@ -14555,7 +14556,8 @@ do
     local WatermarkIcon = Library:CreateIcon('sparkle', {
         Position = UDim2.new(0, 8, 0, 0.5);
         AnchorPoint = Vector2.new(0, 0.5);
-        Size = UDim2.fromOffset(12, 12);
+        Size = UDim2.fromOffset(11, 11);
+        TextSize = 11;
         ZIndex = 203;
         Visible = false;
         Parent = InnerFrame;
@@ -14603,6 +14605,7 @@ do
     local UserIcon = Library:CreateIcon('user', {
         AnchorPoint = Vector2.new(0, 0.5);
         Size = UDim2.fromOffset(10, 10);
+        TextSize = 10;
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
@@ -14626,6 +14629,7 @@ do
     local VerifiedIcon = Library:CreateIcon('badge-check', {
         AnchorPoint = Vector2.new(0, 0.5);
         Size = UDim2.fromOffset(10, 10);
+        TextSize = 10;
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
@@ -14637,6 +14641,7 @@ do
     local ClockIcon = Library:CreateIcon('clock', {
         AnchorPoint = Vector2.new(0, 0.5);
         Size = UDim2.fromOffset(10, 10);
+        TextSize = 10;
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
@@ -14660,6 +14665,7 @@ do
     local CalendarIcon = Library:CreateIcon('calendar', {
         AnchorPoint = Vector2.new(0, 0.5);
         Size = UDim2.fromOffset(10, 10);
+        TextSize = 10;
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
@@ -14678,6 +14684,78 @@ do
         Parent = InnerFrame;
     });
     Library.RegistryMap[DateLabel].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
+    local ActivityIcon = Library:CreateIcon('activity', {
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(10, 10);
+        TextSize = 10;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    }, '∿');
+    Library.RegistryMap[ActivityIcon].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
+    local FpsLabel = Library:CreateLabel({
+        Size = UDim2.new(0, 0, 1, 0);
+        Text = '';
+        TextSize = 9;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    Library.RegistryMap[FpsLabel].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
+    local WifiIcon = Library:CreateIcon('wifi', {
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(10, 10);
+        TextSize = 10;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    }, '≋');
+    Library.RegistryMap[WifiIcon].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
+    local PingLabel = Library:CreateLabel({
+        Size = UDim2.new(0, 0, 1, 0);
+        Text = '';
+        TextSize = 9;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    Library.RegistryMap[PingLabel].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
+    local UsersIcon = Library:CreateIcon('users', {
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(10, 10);
+        TextSize = 10;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    }, '👥');
+    Library.RegistryMap[UsersIcon].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
+    local PlayersLabel = Library:CreateLabel({
+        Size = UDim2.new(0, 0, 1, 0);
+        Text = '';
+        TextSize = 9;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    Library.RegistryMap[PlayersLabel].Properties.TextColor3 = function()
         return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
     end
     local UserSeparator = Library:Create('Frame', {
@@ -14725,6 +14803,12 @@ do
     Library.WatermarkDateLabel = DateLabel;
     Library.WatermarkUserSeparator = UserSeparator;
     Library.WatermarkClockSeparator = ClockSeparator;
+    Library.WatermarkActivityIcon = ActivityIcon;
+    Library.WatermarkFpsLabel = FpsLabel;
+    Library.WatermarkWifiIcon = WifiIcon;
+    Library.WatermarkPingLabel = PingLabel;
+    Library.WatermarkUsersIcon = UsersIcon;
+    Library.WatermarkPlayersLabel = PlayersLabel;
     Library:MakeDraggable(Library.Watermark);
 
     local KeybindOuter = Library:Create('Frame', {
@@ -14769,6 +14853,7 @@ do
         Position = UDim2.new(0, 8, 0, 0.5);
         AnchorPoint = Vector2.new(0, 0.5);
         Size = UDim2.fromOffset(12, 12);
+        TextSize = 11;
         Visible = false;
         ZIndex = 104;
         Parent = KeybindInner;
@@ -14858,6 +14943,111 @@ do
         end
     end
 
+    Library.WatermarkFPS = 60
+    Library.WatermarkPing = 0
+    Library.WatermarkLiveFrames = 0
+    Library.WatermarkLiveAccum = 0
+    Library.WatermarkPlayerDisplay = nil
+    Library.WatermarkPlayerLimit = 0
+    Library.WatermarkPlayerTarget = nil
+    Library.WatermarkPlayerAnim = nil
+
+    local function GetServerPlayerCount()
+        local Ok, List = pcall(function()
+            return Players:GetPlayers()
+        end)
+        if Ok and type(List) == 'table' then
+            return #List
+        end
+        return 0
+    end
+
+    local function GetServerPlayerLimit()
+        local Ok, MaxPlayers = pcall(function()
+            return Players.MaxPlayers
+        end)
+        local Limit = Ok and tonumber(MaxPlayers) or 0
+        return Limit or 0
+    end
+
+    function Library:GetWatermarkPlayerText()
+        local Count = math.floor((tonumber(Library.WatermarkPlayerDisplay) or 0) + 0.5)
+        local Limit = tonumber(Library.WatermarkPlayerLimit) or 0
+        if Limit > 0 then
+            return string.format('%d/%d', Count, Limit)
+        end
+        return string.format('%d', Count)
+    end
+
+    function Library:RefreshWatermarkPlayers(Animate, CountOverride)
+        local Count = tonumber(CountOverride)
+        if Count == nil then
+            Count = GetServerPlayerCount()
+        end
+        Library.WatermarkPlayerLimit = GetServerPlayerLimit()
+        local Old = Library.WatermarkPlayerTarget
+        Library.WatermarkPlayerTarget = Count
+        if Old == nil or Library.WatermarkPlayerDisplay == nil then
+            Library.WatermarkPlayerDisplay = Count
+            Library.WatermarkPlayerAnim = nil
+        elseif Old ~= Count then
+            if Animate == false then
+                Library.WatermarkPlayerDisplay = Count
+                Library.WatermarkPlayerAnim = nil
+            else
+                local Current = tonumber(Library.WatermarkPlayerDisplay) or Old
+                Library.WatermarkPlayerAnim = {
+                    From = Current;
+                    To = Count;
+                    Elapsed = 0;
+                    Duration = 0.45;
+                }
+            end
+        end
+    end
+
+    function Library:UpdateWatermarkLive(DeltaTime)
+        local FrameTime = tonumber(DeltaTime)
+        if not FrameTime or FrameTime < 0 then
+            FrameTime = 0
+        end
+        Library.WatermarkLiveFrames = (Library.WatermarkLiveFrames or 0) + 1
+        Library.WatermarkLiveAccum = (Library.WatermarkLiveAccum or 0) + FrameTime
+        local Changed = false
+        if Library.WatermarkLiveAccum >= 1 then
+            local Seconds = Library.WatermarkLiveAccum
+            Library.WatermarkFPS = math.floor((Library.WatermarkLiveFrames / Seconds) + 0.5)
+            Library.WatermarkLiveFrames = 0
+            Library.WatermarkLiveAccum = 0
+            local Ok, Ping = pcall(function()
+                local Network = game:GetService('Stats').Network
+                return tonumber(Network.ServerStatsItem['Data Ping']:GetValue())
+            end)
+            if Ok and Ping then
+                Library.WatermarkPing = math.floor(Ping + 0.5)
+            end
+            Changed = true
+        end
+        local Anim = Library.WatermarkPlayerAnim
+        if Anim then
+            Anim.Elapsed = Anim.Elapsed + FrameTime
+            local Alpha = math.clamp(Anim.Elapsed / Anim.Duration, 0, 1)
+            local Eased = 1 - (1 - Alpha) ^ 3
+            local Value = Anim.From + (Anim.To - Anim.From) * Eased
+            local Rounded = math.floor(Value + 0.5)
+            local Previous = math.floor((tonumber(Library.WatermarkPlayerDisplay) or Value) + 0.5)
+            Library.WatermarkPlayerDisplay = Value
+            if Alpha >= 1 then
+                Library.WatermarkPlayerDisplay = Anim.To
+                Library.WatermarkPlayerAnim = nil
+            end
+            if Rounded ~= Previous then
+                Changed = true
+            end
+        end
+        return Changed
+    end
+
     function Library:FitWatermark()
         if Library.Unloaded or not Library.Watermark or not Library.WatermarkText then
             return
@@ -14872,6 +15062,9 @@ do
         local ShowVerified = ShowUser and Info.Verified == true
         local ShowClock = Structured and Info.ShowClock ~= false
         local ShowDate = Structured and Info.ShowDate ~= false
+        local ShowModernFPS = Structured and Info.ShowFPS == true
+        local ShowModernPing = Structured and Info.ShowPing == true
+        local ShowModernPlayers = Structured and Info.ShowPlayers == true
 
         local ShowUserSeparator = Structured and ShowVersion and ShowUser
         local ShowClockSeparator = Structured and ShowUser and (ShowClock or ShowDate)
@@ -14886,6 +15079,12 @@ do
         DateLabel.Visible = ShowDate
         UserSeparator.Visible = ShowUserSeparator
         ClockSeparator.Visible = ShowClockSeparator
+        ActivityIcon.Visible = ShowModernFPS
+        FpsLabel.Visible = ShowModernFPS
+        WifiIcon.Visible = ShowModernPing
+        PingLabel.Visible = ShowModernPing
+        UsersIcon.Visible = ShowModernPlayers
+        PlayersLabel.Visible = ShowModernPlayers
 
         local function Measure(Value, Font, FontSize)
             local Width = Library:GetTextBounds(Value, Font, FontSize)
@@ -14915,6 +15114,15 @@ do
             DateLabel.TextColor3 = Secondary
             UserSeparator.BackgroundColor3 = Library.OutlineColor
             ClockSeparator.BackgroundColor3 = Library.OutlineColor
+            ActivityIcon.TextColor3 = Secondary
+            FpsLabel.TextColor3 = Secondary
+            WifiIcon.TextColor3 = Secondary
+            PingLabel.TextColor3 = Secondary
+            UsersIcon.TextColor3 = Secondary
+            PlayersLabel.TextColor3 = Secondary
+            if ShowModernPlayers and Library.WatermarkPlayerDisplay == nil then
+                Library:RefreshWatermarkPlayers(false)
+            end
 
             local X = 24
             local TitleWidth = Measure(TitleText, Label.Font, Label.TextSize)
@@ -14979,28 +15187,64 @@ do
                 X = X + DateWidth + 2
             end
 
+            if ShowModernFPS or ShowModernPing or ShowModernPlayers then
+                X = X + 4
+            end
+            if ShowModernFPS then
+                FpsLabel.Font = Library.Font
+                FpsLabel.TextSize = 9
+                FpsLabel.Text = string.format('%d FPS', tonumber(Library.WatermarkFPS) or 0)
+                ActivityIcon.Position = UDim2.new(0, X, 0.5, 0)
+                X = X + 12
+                local FpsWidth = Measure(FpsLabel.Text, FpsLabel.Font, FpsLabel.TextSize) + 2
+                FpsLabel.Position = UDim2.new(0, X, 0, 0)
+                FpsLabel.Size = UDim2.new(0, FpsWidth, 1, 0)
+                X = X + FpsWidth + 6
+            end
+            if ShowModernPing then
+                PingLabel.Font = Library.Font
+                PingLabel.TextSize = 9
+                PingLabel.Text = string.format('%d ms', tonumber(Library.WatermarkPing) or 0)
+                WifiIcon.Position = UDim2.new(0, X, 0.5, 0)
+                X = X + 12
+                local PingWidth = Measure(PingLabel.Text, PingLabel.Font, PingLabel.TextSize) + 2
+                PingLabel.Position = UDim2.new(0, X, 0, 0)
+                PingLabel.Size = UDim2.new(0, PingWidth, 1, 0)
+                X = X + PingWidth + 6
+            end
+            if ShowModernPlayers then
+                PlayersLabel.Font = Library.Font
+                PlayersLabel.TextSize = 9
+                PlayersLabel.Text = Library:GetWatermarkPlayerText()
+                UsersIcon.Position = UDim2.new(0, X, 0.5, 0)
+                X = X + 12
+                local PlayersWidth = Measure(PlayersLabel.Text, PlayersLabel.Font, PlayersLabel.TextSize) + 2
+                PlayersLabel.Position = UDim2.new(0, X, 0, 0)
+                PlayersLabel.Size = UDim2.new(0, PlayersWidth, 1, 0)
+                X = X + PlayersWidth + 2
+            end
+
             Library.Watermark.Size = UDim2.fromOffset(math.max(X + 8, 46), 24)
             return
         end
 
         local DisplayText = TitleText
         if Info ~= nil then
-            Library:UpdateWatermarkClock()
             local Parts = {}
             if TitleText ~= '' then
                 table.insert(Parts, TitleText)
             end
-            if type(Info.Version) == 'string' and Info.Version ~= '' then
-                table.insert(Parts, Info.Version)
+            if Info.ShowFPS ~= false then
+                table.insert(Parts, string.format('%d FPS', tonumber(Library.WatermarkFPS) or 0))
             end
-            if type(Info.User) == 'string' and Info.User ~= '' then
-                table.insert(Parts, Info.User)
+            if Info.ShowPing ~= false then
+                table.insert(Parts, string.format('%d ms', tonumber(Library.WatermarkPing) or 0))
             end
-            if Info.ShowClock ~= false then
-                table.insert(Parts, tostring(TimeLabel.Text))
-            end
-            if Info.ShowDate ~= false then
-                table.insert(Parts, tostring(DateLabel.Text))
+            if Info.ShowPlayers ~= false then
+                if Library.WatermarkPlayerDisplay == nil then
+                    Library:RefreshWatermarkPlayers(false)
+                end
+                table.insert(Parts, Library:GetWatermarkPlayerText())
             end
             DisplayText = table.concat(Parts, ' | ')
         end
@@ -15036,6 +15280,8 @@ do
                 Library.ThemeGradientObjects[WatermarkStroke] = nil
             end
             WatermarkIcon.Visible = true
+            WatermarkIcon.Size = UDim2.fromOffset(11, 11)
+            WatermarkIcon.TextSize = 11
             InnerFrame.BackgroundTransparency = 1
             Label.Position = UDim2.new(0, 26, 0, 0)
             Label.Size = UDim2.new(1, -30, 1, 0)
@@ -15172,7 +15418,10 @@ do
             Library.WatermarkTitle = Library.WatermarkText.Text ~= '' and Library.WatermarkText.Text or 'Watermark'
         end
         Library.WatermarkText.Text = Library.WatermarkTitle
+        Library.WatermarkLiveFrames = 0
+        Library.WatermarkLiveAccum = 0
         Library:UpdateWatermarkClock()
+        Library:RefreshWatermarkPlayers(false)
         if Library.ApplyWatermarkStyle then
             Library:ApplyWatermarkStyle()
         else
@@ -15186,24 +15435,40 @@ do
     Library.SetWatermarkData = Library.SetWatermarkInfo
 
     local LastWatermarkClock = nil
-    Library:GiveSignal(RenderStepped:Connect(function()
+    Library:GiveSignal(RenderStepped:Connect(function(DeltaTime)
         if Library.Unloaded then
             return
         end
         local Info = Library.WatermarkInfo
-        if type(Info) ~= 'table' or (Info.ShowClock == false and Info.ShowDate == false) then
+        if type(Info) ~= 'table' then
             return
         end
         local Now = os.time()
-        if Now == LastWatermarkClock then
-            return
+        local ClockChanged = false
+        if Now ~= LastWatermarkClock then
+            LastWatermarkClock = Now
+            Library:UpdateWatermarkClock()
+            ClockChanged = true
         end
-        LastWatermarkClock = Now
-        Library:UpdateWatermarkClock()
-        if Library.FitWatermark then
+        local LiveChanged = Library:UpdateWatermarkLive(DeltaTime)
+        if (ClockChanged or LiveChanged) and Library.FitWatermark then
             Library:FitWatermark()
         end
     end))
+    Library:TrackedConnect(Players.PlayerAdded, function()
+        local Target = tonumber(Library.WatermarkPlayerTarget) or GetServerPlayerCount()
+        Library:RefreshWatermarkPlayers(true, Target + 1)
+        if Library.FitWatermark then
+            Library:FitWatermark()
+        end
+    end)
+    Library:TrackedConnect(Players.PlayerRemoving, function()
+        local Target = tonumber(Library.WatermarkPlayerTarget) or GetServerPlayerCount()
+        Library:RefreshWatermarkPlayers(true, math.max(Target - 1, 0))
+        if Library.FitWatermark then
+            Library:FitWatermark()
+        end
+    end)
 end;
 
 function Library:CreateSection(Config)
@@ -16838,6 +17103,7 @@ function Library:Notify(Text, Time)
         AnchorPoint = Vector2.new(0, 0.5);
         Position = UDim2.new(0, 5, 0, 0.5);
         Size = UDim2.fromOffset(16, 16);
+        ClipsDescendants = true;
         Visible = ModernNotify;
         ZIndex = 103;
         Parent = NotifyOuter;
@@ -16853,10 +17119,10 @@ function Library:Notify(Text, Time)
     local NotifyIcon = Library:CreateIcon(IsKillNotice and 'skull' or 'clock', {
         AnchorPoint = Vector2.new(0.5, 0.5);
         Position = UDim2.new(0.5, 0, 0.5, 0);
-        Size = UDim2.fromOffset(10, 10);
+        Size = UDim2.fromOffset(9, 9);
         Visible = ModernNotify;
         ZIndex = 104;
-        TextSize = 10;
+        TextSize = 9;
         Parent = NotifyIconBadge;
     }, IsKillNotice and '☠' or '◷');
     Library:AddToRegistry(NotifyIcon, {

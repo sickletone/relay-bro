@@ -1120,7 +1120,9 @@ SecretDepbox:SetupDependencies({
 Library:SetWatermarkVisibility(true)
 
 -- Structured watermark: title, version badge, user, verified badge, live clock and date.
--- On Default, only the title is shown in the classic style.
+-- Default shows the classic text: Title | FPS | Ping | players (like 1/20), with an animated player count.
+-- Modern shows the structured badges. Add ShowFPS = true, ShowPing = true or ShowPlayers = true to show those there too.
+-- Pass ShowFPS = false, ShowPing = false or ShowPlayers = false to hide them on Default.
 Library:SetWatermark("Example menu", {
 	Version = "1.0.0",
 	User = game:GetService("Players").LocalPlayer.Name,
