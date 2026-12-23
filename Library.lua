@@ -348,6 +348,9 @@ function Library:SetCornerRadius(Radius)
         return Library
     end
     Library:UpdateCorners()
+    if Library.RefreshGroupboxJoins then
+        Library:RefreshGroupboxJoins()
+    end
     Library:RefreshTabButtons()
     return Library
 end
@@ -736,6 +739,160 @@ function Library:ApplyGroupboxStyle(Groupbox)
         Library:SetCorner(Inner, Radius and UDim.new(0, Radius) or Library.CornerRadius)
     end
     return Groupbox
+end
+
+local function GetGroupboxColumnCards(Side)
+    local Cards = {}
+    if not Side or not Side.Visible then
+        return Cards
+    end
+    for _, Object in next, Side:GetChildren() do
+        if Object:IsA('GuiObject') and Object.Visible then
+            table.insert(Cards, Object)
+        end
+    end
+    return Cards
+end
+
+local function ApplyGroupboxCornerMask(Object, Radius, TopLeft, TopRight, BottomRight, BottomLeft)
+    if not Object or not Object:IsA('GuiObject') then
+        return
+    end
+    local Corner = Object:FindFirstChildOfClass('UICorner')
+    if not Corner then
+        return
+    end
+    local Full = UDim.new(0, Radius or 0)
+    local None = UDim.new(0, 0)
+    Corner.CornerRadius = Full
+    Corner.TopLeftRadius = TopLeft and Full or None
+    Corner.TopRightRadius = TopRight and Full or None
+    Corner.BottomRightRadius = BottomRight and Full or None
+    Corner.BottomLeftRadius = BottomLeft and Full or None
+end
+
+function Library:ApplyGroupboxJoin(Sides)
+    if type(Sides) ~= 'table' then
+        return
+    end
+    local Left, Right, Middle = Sides[1], Sides[2], Sides[3]
+    local Gap = tonumber(Library:GetSkinOption('GroupboxGap', 8))
+    if Gap == nil then
+        Gap = 8
+    end
+    local Join = Gap <= 0
+    local Three = Middle ~= nil and Middle.Visible == true
+    if Join then
+        if Three then
+            if Left then
+                Left.Position = UDim2.new(0, 7, 0, 7)
+                Left.Size = UDim2.new(1 / 3, -7, 1, -14)
+            end
+            if Middle then
+                Middle.Position = UDim2.new(1 / 3, 0, 0, 7)
+                Middle.Size = UDim2.new(1 / 3, 0, 1, -14)
+            end
+            if Right then
+                Right.Position = UDim2.new(2 / 3, 0, 0, 7)
+                Right.Size = UDim2.new(1 / 3, -7, 1, -14)
+            end
+        else
+            if Left then
+                Left.Position = UDim2.new(0, 7, 0, 7)
+                Left.Size = UDim2.new(0.5, -7, 1, -14)
+            end
+            if Right then
+                Right.Position = UDim2.new(0.5, 0, 0, 7)
+                Right.Size = UDim2.new(0.5, -7, 1, -14)
+            end
+        end
+    else
+        if Three then
+            if Left then
+                Left.Position = UDim2.new(0, 7, 0, 7)
+                Left.Size = UDim2.new(1 / 3, -10, 1, -14)
+            end
+            if Middle then
+                Middle.Position = UDim2.new(1 / 3, 3, 0, 7)
+                Middle.Size = UDim2.new(1 / 3, -10, 1, -14)
+            end
+            if Right then
+                Right.Position = UDim2.new(2 / 3, 1, 0, 7)
+                Right.Size = UDim2.new(1 / 3, -10, 1, -14)
+            end
+        else
+            if Left then
+                Left.Position = UDim2.new(0, 7, 0, 7)
+                Left.Size = UDim2.new(0.5, -10, 1, -14)
+            end
+            if Right then
+                Right.Position = UDim2.new(0.5, 5, 0, 7)
+                Right.Size = UDim2.new(0.5, -10, 1, -14)
+            end
+        end
+    end
+    for _, Side in next, { Left, Right, Middle } do
+        if Side then
+            local Layout = Side:FindFirstChildOfClass('UIListLayout')
+            if Layout then
+                Layout.Padding = UDim.new(0, math.max(0, Gap))
+            end
+        end
+    end
+    local Radius = tonumber(Library:GetSkinOption('GroupboxCornerRadius'))
+    if Radius == nil then
+        local Corner = Library.CornerRadius
+        Radius = typeof(Corner) == 'UDim' and Corner.Offset or tonumber(Corner) or 0
+    end
+    local Columns = {}
+    local function AddColumn(Side)
+        local Cards = GetGroupboxColumnCards(Side)
+        if #Cards > 0 then
+            table.insert(Columns, { Side = Side; Cards = Cards })
+        end
+    end
+    if Three then
+        AddColumn(Left)
+        AddColumn(Middle)
+        AddColumn(Right)
+    else
+        AddColumn(Left)
+        AddColumn(Right)
+    end
+    for ColumnIndex, Column in next, Columns do
+        local LeftFlat = Join and ColumnIndex > 1
+        local RightFlat = Join and ColumnIndex < #Columns
+        for CardIndex, Card in next, Column.Cards do
+            local TopFlat = Join and CardIndex > 1
+            local BottomFlat = Join and CardIndex < #Column.Cards
+            local TopLeft = not (TopFlat or LeftFlat)
+            local TopRight = not (TopFlat or RightFlat)
+            local BottomRight = not (BottomFlat or RightFlat)
+            local BottomLeft = not (BottomFlat or LeftFlat)
+            ApplyGroupboxCornerMask(Card, Radius, TopLeft, TopRight, BottomRight, BottomLeft)
+            for _, Child in next, Card:GetChildren() do
+                if Child:IsA('GuiObject') and Child:FindFirstChildOfClass('UICorner') then
+                    ApplyGroupboxCornerMask(Child, Radius, TopLeft, TopRight, BottomRight, BottomLeft)
+                end
+            end
+        end
+    end
+    return Sides
+end
+
+function Library:RefreshGroupboxJoins()
+    for _, Window in next, Library.Windows or {} do
+        for _, Tab in next, Window.Tabs or {} do
+            if Tab.Sides then
+                Library:ApplyGroupboxJoin(Tab.Sides)
+            end
+            for _, SubTab in next, Tab.SubTabs or {} do
+                if SubTab.Sides then
+                    Library:ApplyGroupboxJoin(SubTab.Sides)
+                end
+            end
+        end
+    end
 end
 
 function Library:UpdateGroupboxSkin(Groupbox)
@@ -1227,6 +1384,9 @@ function Library:ApplySkin(SkinOrName)
     Library:UpdateColorsUsingRegistry()
     Library:UpdateOutlines()
     Library:UpdateCorners()
+    if Library.RefreshGroupboxJoins then
+        Library:RefreshGroupboxJoins()
+    end
     Library:UpdateScrollBars()
     Library:UpdateBlur()
 
@@ -1334,6 +1494,7 @@ Library.SkinDefaults = {
     GroupboxUppercase = false;
     GroupboxAccent = 'Top';
     GroupboxPadding = 4;
+    GroupboxGap = 8;
     ActiveTabHeaderUppercase = false;
     ActiveTabHeaderAlign = 'Center';
     ActiveTabHeaderInset = 14;
@@ -1519,6 +1680,7 @@ Library:RegisterSkin('Modern', {
     GroupboxUppercase = true;
     GroupboxAccent = 'Divider';
     GroupboxPadding = 8;
+    GroupboxGap = 0;
     GroupboxTitleSize = 12;
     GroupboxTitleFont = 'GothamBold';
     GroupboxIconColor = function() return Library.FontColor:Lerp(Library.BackgroundColor, 0.08) end;
@@ -17429,6 +17591,7 @@ function Library:CreateWindow(...)
             end
         end
 
+        Library:RefreshGroupboxJoins()
         RefreshSidebarSections()
         ApplyTabOverflow()
         return Window
@@ -17911,6 +18074,7 @@ function Library:CreateWindow(...)
             LeftSide.Size = UDim2.new(1 / 3, -10, 1, -16)
             RightSide.Position = UDim2.new(2 / 3, 1, 0, 8 - 1)
             RightSide.Size = UDim2.new(1 / 3, -10, 1, -16)
+            Library:ApplyGroupboxJoin(BaseSides)
         end
 
         function Tab:ShowTab()
@@ -18053,6 +18217,7 @@ function Library:CreateWindow(...)
                 end)
                 Library:AddToRegistry(Side, { ScrollBarImageColor3 = 'AccentColor' })
             end
+            Library:ApplyGroupboxJoin(Sides)
             return Page, Sides
         end
 
@@ -18126,6 +18291,7 @@ function Library:CreateWindow(...)
             Groupbox:AddBlank(3);
             Groupbox:Resize();
             Store[Info.Name] = Groupbox;
+            Library:ApplyGroupboxJoin(Sides);
             Library:RunStyleHooks(Groupbox, 'Groupbox', { Info = Info })
             return Groupbox;
         end
@@ -18213,6 +18379,7 @@ function Library:CreateWindow(...)
             Groupbox:Resize();
 
             Tab.Groupboxes[Info.Name] = Groupbox;
+            Library:ApplyGroupboxJoin(BaseSides);
             Library:RunStyleHooks(Groupbox, 'Groupbox', { Tab = Tab; Info = Info })
 
             return Groupbox;
@@ -18314,6 +18481,7 @@ function Library:CreateWindow(...)
                 SubTab.Sides[1].Size = UDim2.new(1 / 3, -10, 1, -14)
                 SubTab.Sides[2].Position = UDim2.new(2 / 3, 1, 0, 7)
                 SubTab.Sides[2].Size = UDim2.new(1 / 3, -10, 1, -14)
+                Library:ApplyGroupboxJoin(SubTab.Sides)
             end
 
             function SubTab:AddGroupbox(Info)
@@ -18616,6 +18784,7 @@ function Library:CreateWindow(...)
                 elseif Tabbox.ActiveTab then
                     Tabbox.ActiveTab:Show()
                 end
+                Library:ApplyGroupboxJoin(ParentSides)
             end
 
             Tabbox.Frame = BoxOuter
@@ -18632,6 +18801,7 @@ function Library:CreateWindow(...)
                 return self.CornerRadius
             end
             Store[Info.Name or ''] = Tabbox;
+            Library:ApplyGroupboxJoin(ParentSides);
             Library:RunStyleHooks(Tabbox, 'Groupbox', { Info = Info; Tabbox = true })
 
             return Tabbox;
@@ -18676,6 +18846,8 @@ function Library:CreateWindow(...)
         Tab.LeftSide = LeftSide
         Tab.RightSide = RightSide
         Tab.MiddleSide = MiddleSide
+        Tab.Sides = BaseSides
+        Library:ApplyGroupboxJoin(BaseSides)
         Tab.SubTabBar = SubTabBar
         Tab.SubTabButtons = SubTabButtons
         Tab.Window = Window
