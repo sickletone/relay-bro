@@ -5671,21 +5671,22 @@ do
             local Modern = Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern'
 
             local displayKey = (KeyPicker.Value == 'None') and '...' or KeyPicker.Value
-            local BadgeWidth = 22
+            local BadgeWidth = 20
             if Modern then
                 KeybindEntry.Size = UDim2.new(1, 0, 0, 22)
                 local KeyText = string.upper(tostring(displayKey))
                 KeyBadgeLabel.Text = KeyText
                 KeyBadgeLabel.Font = ResolveFont('GothamBold')
                 local KeyWidth = Library:GetTextBounds(KeyText, KeyBadgeLabel.Font, KeyBadgeLabel.TextSize)
-                BadgeWidth = math.clamp(math.ceil(tonumber(KeyWidth) or (#KeyText * 5.6)) + 12, 22, 74)
+                BadgeWidth = math.clamp(math.ceil(tonumber(KeyWidth) or (#KeyText * 5.6)) + 12, 20, 74)
                 KeyBadge.Size = UDim2.fromOffset(BadgeWidth, 16)
                 KeyBadge.Visible = true
                 ContainerLabel.Text = tostring(Info.Text or '')
-                ContainerLabel.Position = UDim2.new(0, BadgeWidth + 6, 0, 0)
-                ContainerLabel.Size = UDim2.new(1, -(BadgeWidth + 6 + 42), 1, 0)
-                ContainerLabel.TextSize = Library.FontSize - 1
+                ContainerLabel.Position = UDim2.new(0, BadgeWidth + 7, 0, 0)
+                ContainerLabel.Size = UDim2.new(1, -(BadgeWidth + 7 + 42), 1, 0)
+                ContainerLabel.TextSize = math.max(Library.FontSize - 2, 9)
                 ModeLabel.Text = tostring(KeyPicker.Mode or '')
+                ModeLabel.TextSize = math.max(Library.FontSize - 3, 8)
                 ModeLabel.Visible = true
             else
                 KeybindEntry.Size = UDim2.new(1, 0, 0, 18)
@@ -5695,6 +5696,7 @@ do
                 ContainerLabel.Position = UDim2.new(0, 2, 0, 0)
                 ContainerLabel.Size = UDim2.new(1, -4, 1, 0)
                 ContainerLabel.TextSize = Library.FontSize - 1
+                ModeLabel.TextSize = 10
             end
             local kbMode = Library.KeybindMode or 'All'
             if KeyPicker.Mode == 'None' then
@@ -5715,8 +5717,16 @@ do
                 KeybindEntry.Visible = true
             end
 
-            ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
-            Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
+            if Modern then
+                local ActionColor = Library.FontColor:Lerp(Library.BackgroundColor, 0.2)
+                ContainerLabel.TextColor3 = ActionColor
+                Library.RegistryMap[ContainerLabel].Properties.TextColor3 = function()
+                    return Library.FontColor:Lerp(Library.BackgroundColor, 0.2)
+                end
+            else
+                ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
+                Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
+            end
 
             local RowHeight = Modern and 22 or 18
             local YSize = 0
@@ -5751,7 +5761,7 @@ do
                     Library.KeybindCountLabel.Text = string.format('[%d / %d]', VisibleCount, TotalCount)
                 end
                 local RowsHeight = YSize > 0 and YSize or 20
-                Library.KeybindFrame.Size = UDim2.new(0, math.max(XSize + 24, 200), 0, RowsHeight + 34)
+                Library.KeybindFrame.Size = UDim2.new(0, math.max(XSize + 24, 214), 0, RowsHeight + 34)
             else
                 if Library.KeybindEmpty then
                     Library.KeybindEmpty.Visible = false
@@ -14551,12 +14561,7 @@ do
         Parent = InnerFrame;
     }, '✦');
     Library:AddToRegistry(WatermarkIcon, {
-        TextColor3 = function()
-            if Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern' then
-                return Library.AccentColor
-            end
-            return Library.FontColor
-        end
+        TextColor3 = 'FontColor'
     });
     local WatermarkLabel = Library:CreateLabel({
         Position = UDim2.new(0, 5, 0, 0);
@@ -14597,7 +14602,7 @@ do
     Library:AddToRegistry(KeybindInner, {
         BackgroundColor3 = function()
             if Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern' then
-                return GetRoleColor('GroupboxColor')
+                return GetRoleColor('WindowColor')
             end
             return Library.MainColor
         end;
@@ -14634,11 +14639,11 @@ do
         Parent = KeybindInner;
     });
     local KeybindCountLabel = Library:CreateLabel({
-        Position = UDim2.new(1, -58, 0, 0);
-        Size = UDim2.new(0, 50, 0, 28);
+        Position = UDim2.new(1, 8, 0, 0);
+        Size = UDim2.new(0, 54, 0, 28);
         Text = '[0 / 0]';
-        TextSize = 10;
-        TextXAlignment = Enum.TextXAlignment.Right;
+        TextSize = 13;
+        TextXAlignment = Enum.TextXAlignment.Left;
         TextYAlignment = Enum.TextYAlignment.Center;
         Visible = false;
         ZIndex = 104;
@@ -14646,6 +14651,9 @@ do
     });
     Library:AddToRegistry(KeybindCountLabel, {
         TextColor3 = function()
+            if Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern' then
+                return Library.FontColor
+            end
             return Library.FontColor:Lerp(Library.BackgroundColor, 0.35)
         end
     });
@@ -14720,6 +14728,7 @@ do
             WatermarkStroke.Thickness = 1
             WatermarkStroke.Color = GetRoleColor('SidebarDividerColor')
             WatermarkIcon.Visible = true
+            InnerFrame.BackgroundTransparency = 1
             Label.Position = UDim2.new(0, 26, 0, 0)
             Label.Size = UDim2.new(1, -30, 1, 0)
             Label.Font = ResolveFont('GothamBold')
@@ -14732,6 +14741,7 @@ do
             WatermarkStroke.Thickness = 0.5
             WatermarkStroke.Color = Library.AccentColor
             WatermarkIcon.Visible = false
+            InnerFrame.BackgroundTransparency = 0
             Label.Position = UDim2.new(0, 5, 0, 0)
             Label.Size = UDim2.new(1, -4, 1, 0)
             Label.Font = Library.Font
@@ -14748,11 +14758,16 @@ do
             KeybindIcon.Visible = true
             KeybindLabel.Text = 'KEYBINDS'
             KeybindLabel.Position = UDim2.new(0, 26, 0, 0)
-            KeybindLabel.Size = UDim2.new(1, -86, 0, 28)
+            KeybindLabel.Size = UDim2.new(1, -34, 0, 28)
             KeybindLabel.Font = ResolveFont('GothamBold')
-            KeybindLabel.TextSize = 11
+            KeybindLabel.TextSize = 10
             KeybindLabel.TextYAlignment = Enum.TextYAlignment.Center
             KeybindCountLabel.Visible = true
+            KeybindCountLabel.Position = UDim2.new(1, 8, 0, 0)
+            KeybindCountLabel.Size = UDim2.new(0, 54, 0, 28)
+            KeybindCountLabel.Font = ResolveFont('GothamBold')
+            KeybindCountLabel.TextSize = 13
+            KeybindCountLabel.TextXAlignment = Enum.TextXAlignment.Left
             KeybindContainer.Position = UDim2.new(0, 0, 0, 28)
             KeybindContainer.Size = UDim2.new(1, 0, 1, -32)
             KeybindPadding.PaddingLeft = UDim.new(0, 8)
@@ -14770,7 +14785,7 @@ do
             end
             if not HasVisibleUI then
                 KeybindCountLabel.Text = '[0 / 0]'
-                KeybindOuter.Size = UDim2.new(0, 200, 0, 54)
+                KeybindOuter.Size = UDim2.new(0, 214, 0, 54)
             end
         else
             Library:SetCorner(KeybindOuter, 0)
@@ -16331,9 +16346,10 @@ function Library:Notify(Text, Time)
     local transparency = math.clamp(tonumber(cfg.Transparency) or 0, 0, 1)
     local ModernNotify = Library:GetSkinOption('NotificationStyle', 'Default') == 'Modern'
 
-    local XSize, YSize = Library:GetTextBounds(Text, Library.Font, Library.FontSize)
+    local NotifyTextSize = ModernNotify and math.max(Library.FontSize - 2, 9) or Library.FontSize
+    local XSize, YSize = Library:GetTextBounds(Text, Library.Font, NotifyTextSize)
     if ModernNotify then
-        YSize = math.max(YSize + 12, 28)
+        YSize = math.max(YSize + 10, 26)
     else
         YSize = YSize + 7
     end
@@ -16376,10 +16392,10 @@ function Library:Notify(Text, Time)
         Parent = NotifyOuter;
     });
     if ModernNotify then
-        Library:SetCorner(NotifyOuter, 6)
+        Library:SetCorner(NotifyOuter, UDim.new(1, 0))
     end
     local NotifyInner = Library:Create('Frame', {
-        BackgroundColor3 = ModernNotify and GetRoleColor('GroupboxColor') or Library.MainColor;
+        BackgroundColor3 = ModernNotify and GetRoleColor('WindowColor') or Library.MainColor;
         BackgroundTransparency = transparency;
         BorderSizePixel = 0;
         Size = UDim2.new(1, 0, 1, 0);
@@ -16387,12 +16403,12 @@ function Library:Notify(Text, Time)
         Parent = NotifyOuter;
     });
     if ModernNotify then
-        Library:SetCorner(NotifyInner, 6)
+        Library:SetCorner(NotifyInner, UDim.new(1, 0))
     end
     Library:AddToRegistry(NotifyInner, {
         BackgroundColor3 = function()
             if Library:GetSkinOption('NotificationStyle', 'Default') == 'Modern' then
-                return GetRoleColor('GroupboxColor')
+                return GetRoleColor('WindowColor')
             end
             return Library.MainColor
         end;
@@ -16424,9 +16440,46 @@ function Library:Notify(Text, Time)
             });
         end
     });
+    local LowerText = tostring(Text):lower()
+    local IsKillNotice = LowerText:find('kill', 1, true) ~= nil or LowerText:find('eliminat', 1, true) ~= nil
+    local NotifyIconBadge = Library:Create('Frame', {
+        BackgroundColor3 = Library.BackgroundColor:Lerp(Library.FontColor, 0.14);
+        BorderSizePixel = 0;
+        AnchorPoint = Vector2.new(0, 0.5);
+        Position = UDim2.new(0, 5, 0, 0.5);
+        Size = UDim2.fromOffset(16, 16);
+        Visible = ModernNotify;
+        ZIndex = 103;
+        Parent = NotifyOuter;
+    });
     if ModernNotify then
-        labelPosX = 12
-        labelSizeW = -20
+        Library:SetCorner(NotifyIconBadge, UDim.new(1, 0))
+    end
+    Library:AddToRegistry(NotifyIconBadge, {
+        BackgroundColor3 = function()
+            return Library.BackgroundColor:Lerp(Library.FontColor, 0.14)
+        end
+    }, true);
+    local NotifyIcon = Library:CreateIcon(IsKillNotice and 'skull' or 'clock', {
+        AnchorPoint = Vector2.new(0.5, 0.5);
+        Position = UDim2.new(0.5, 0, 0.5, 0);
+        Size = UDim2.fromOffset(10, 10);
+        Visible = ModernNotify;
+        ZIndex = 104;
+        TextSize = 10;
+        Parent = NotifyIconBadge;
+    }, IsKillNotice and '☠' or '◷');
+    Library:AddToRegistry(NotifyIcon, {
+        TextColor3 = function()
+            if IsKillNotice then
+                return Library.RiskColor
+            end
+            return Library.FontColor:Lerp(Library.BackgroundColor, 0.1)
+        end
+    }, true);
+    if ModernNotify then
+        labelPosX = 28
+        labelSizeW = -40
     end
     local NotifyLabel = Library:CreateLabel({
         Position = UDim2.new(0, labelPosX, 0, 0);
@@ -16435,7 +16488,7 @@ function Library:Notify(Text, Time)
         TextXAlignment = (align == 'Center')
             and Enum.TextXAlignment.Center
             or  Enum.TextXAlignment.Left;
-        TextSize = ModernNotify and math.max(Library.FontSize - 1, 9) or Library.FontSize;
+        TextSize = NotifyTextSize;
         TextTransparency = transparency;
         ZIndex   = 103;
         Parent   = InnerFrame;
@@ -16465,14 +16518,14 @@ function Library:Notify(Text, Time)
         BackgroundColor3 = 'AccentColor';
     }, true);
     if ModernNotify then
-        Library:SetCorner(AccentBar, 2)
+        AccentBar.Visible = false
     end
     local barExtra = (barSide == 'Left' or barSide == 'Right') and BAR_THIN or 0
     local minWidth = math.max(tonumber(cfg.MinWidth) or 120, 1)
     local maxWidth = math.max(tonumber(cfg.MaxWidth) or 420, minWidth)
     local fixedWidth = tonumber(cfg.Width)
     local finalWidth = fixedWidth and math.max(fixedWidth, minWidth)
-        or math.ceil(math.clamp(XSize + (ModernNotify and 24 or 12) + barExtra, minWidth, maxWidth))
+        or math.ceil(math.clamp(XSize + (ModernNotify and 42 or 12) + barExtra, minWidth, maxWidth))
     if ModernNotify and Library.AnimationsEnabled() then
         NotifyScale.Scale = 0.96
         Library:Tween(NotifyScale, Library:GetAnimationDuration(0.2), { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
