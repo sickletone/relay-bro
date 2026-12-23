@@ -14583,10 +14583,10 @@ do
     });
     Library:AddToRegistry(VersionBadge, {
         BackgroundColor3 = function()
-            return Library.BackgroundColor:Lerp(Library.FontColor, 0.18)
+            return Library.BackgroundColor:Lerp(Library.FontColor, 0.26)
         end
     });
-    Library:SetCorner(VersionBadge, 4)
+    Library:SetCorner(VersionBadge, 3)
     local VersionLabel = Library:CreateLabel({
         Position = UDim2.new(0, 0, 0, 0);
         Size = UDim2.new(1, 0, 1, 0);
@@ -14597,65 +14597,116 @@ do
         ZIndex = 206;
         Parent = VersionBadge;
     });
+    Library.RegistryMap[VersionLabel].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.16)
+    end
     local UserIcon = Library:CreateIcon('user', {
         AnchorPoint = Vector2.new(0, 0.5);
-        Size = UDim2.fromOffset(11, 11);
+        Size = UDim2.fromOffset(10, 10);
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
     }, '◉');
+    Library.RegistryMap[UserIcon].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.16)
+    end
     local UserLabel = Library:CreateLabel({
         Size = UDim2.new(0, 0, 1, 0);
         Text = '';
-        TextSize = 10;
+        TextSize = 9;
         TextXAlignment = Enum.TextXAlignment.Left;
         TextYAlignment = Enum.TextYAlignment.Center;
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
     });
+    Library.RegistryMap[UserLabel].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.16)
+    end
     local VerifiedIcon = Library:CreateIcon('badge-check', {
         AnchorPoint = Vector2.new(0, 0.5);
-        Size = UDim2.fromOffset(11, 11);
+        Size = UDim2.fromOffset(10, 10);
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
     }, '✓');
-    Library.RegistryMap[VerifiedIcon].Properties.TextColor3 = 'AccentColor'
-    VerifiedIcon.TextColor3 = Library.AccentColor
+    Library.RegistryMap[VerifiedIcon].Properties.TextColor3 = function()
+        return Library.AccentColor:Lerp(Library.BackgroundColor, 0.2)
+    end
+    VerifiedIcon.TextColor3 = Library.AccentColor:Lerp(Library.BackgroundColor, 0.2)
     local ClockIcon = Library:CreateIcon('clock', {
         AnchorPoint = Vector2.new(0, 0.5);
-        Size = UDim2.fromOffset(11, 11);
+        Size = UDim2.fromOffset(10, 10);
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
     }, '◷');
+    Library.RegistryMap[ClockIcon].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
     local TimeLabel = Library:CreateLabel({
         Size = UDim2.new(0, 0, 1, 0);
         Text = '';
-        TextSize = 10;
+        TextSize = 9;
         TextXAlignment = Enum.TextXAlignment.Left;
         TextYAlignment = Enum.TextYAlignment.Center;
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
     });
+    Library.RegistryMap[TimeLabel].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
     local CalendarIcon = Library:CreateIcon('calendar', {
         AnchorPoint = Vector2.new(0, 0.5);
-        Size = UDim2.fromOffset(11, 11);
+        Size = UDim2.fromOffset(10, 10);
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
     }, '▦');
+    Library.RegistryMap[CalendarIcon].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
     local DateLabel = Library:CreateLabel({
         Size = UDim2.new(0, 0, 1, 0);
         Text = '';
-        TextSize = 10;
+        TextSize = 9;
         TextXAlignment = Enum.TextXAlignment.Left;
         TextYAlignment = Enum.TextYAlignment.Center;
         Visible = false;
         ZIndex = 205;
         Parent = InnerFrame;
+    });
+    Library.RegistryMap[DateLabel].Properties.TextColor3 = function()
+        return Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+    end
+    local UserSeparator = Library:Create('Frame', {
+        BackgroundColor3 = Library.OutlineColor;
+        BorderSizePixel = 0;
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(1, 12);
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    Library:AddToRegistry(UserSeparator, {
+        BackgroundColor3 = function()
+            return Library.OutlineColor
+        end
+    });
+    local ClockSeparator = Library:Create('Frame', {
+        BackgroundColor3 = Library.OutlineColor;
+        BorderSizePixel = 0;
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(1, 12);
+        Visible = false;
+        ZIndex = 205;
+        Parent = InnerFrame;
+    });
+    Library:AddToRegistry(ClockSeparator, {
+        BackgroundColor3 = function()
+            return Library.OutlineColor
+        end
     });
     Library.Watermark = WatermarkOuter;
     Library.WatermarkText = WatermarkLabel;
@@ -14672,6 +14723,8 @@ do
     Library.WatermarkTimeLabel = TimeLabel;
     Library.WatermarkCalendarIcon = CalendarIcon;
     Library.WatermarkDateLabel = DateLabel;
+    Library.WatermarkUserSeparator = UserSeparator;
+    Library.WatermarkClockSeparator = ClockSeparator;
     Library:MakeDraggable(Library.Watermark);
 
     local KeybindOuter = Library:Create('Frame', {
@@ -14820,6 +14873,9 @@ do
         local ShowClock = Structured and Info.ShowClock ~= false
         local ShowDate = Structured and Info.ShowDate ~= false
 
+        local ShowUserSeparator = Structured and ShowVersion and ShowUser
+        local ShowClockSeparator = Structured and ShowUser and (ShowClock or ShowDate)
+
         VersionBadge.Visible = ShowVersion
         UserIcon.Visible = ShowUser
         UserLabel.Visible = ShowUser
@@ -14828,6 +14884,8 @@ do
         TimeLabel.Visible = ShowClock
         CalendarIcon.Visible = ShowDate
         DateLabel.Visible = ShowDate
+        UserSeparator.Visible = ShowUserSeparator
+        ClockSeparator.Visible = ShowClockSeparator
 
         local function Measure(Value, Font, FontSize)
             local Width = Library:GetTextBounds(Value, Font, FontSize)
@@ -14843,6 +14901,20 @@ do
             end
             Library:UpdateWatermarkClock()
 
+            local PrimaryMuted = Library.FontColor:Lerp(Library.BackgroundColor, 0.16)
+            local Secondary = Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
+            VersionBadge.BackgroundColor3 = Library.BackgroundColor:Lerp(Library.FontColor, 0.26)
+            VersionLabel.TextColor3 = PrimaryMuted
+            UserIcon.TextColor3 = PrimaryMuted
+            UserLabel.TextColor3 = PrimaryMuted
+            VerifiedIcon.TextColor3 = Library.AccentColor:Lerp(Library.BackgroundColor, 0.2)
+            ClockIcon.TextColor3 = Secondary
+            TimeLabel.TextColor3 = Secondary
+            CalendarIcon.TextColor3 = Secondary
+            DateLabel.TextColor3 = Secondary
+            UserSeparator.BackgroundColor3 = Library.OutlineColor
+            ClockSeparator.BackgroundColor3 = Library.OutlineColor
+
             local X = 24
             local TitleWidth = Measure(Text, Label.Font, Label.TextSize)
             Label.Position = UDim2.new(0, X, 0, 0)
@@ -14852,51 +14924,61 @@ do
             if ShowVersion then
                 VersionLabel.Font = ResolveFont('GothamBold')
                 VersionLabel.TextSize = 8
-                local VersionWidth = Measure(VersionLabel.Text, VersionLabel.Font, VersionLabel.TextSize) + 10
+                local VersionWidth = math.max(Measure(VersionLabel.Text, VersionLabel.Font, VersionLabel.TextSize) + 10, 24)
                 VersionBadge.Position = UDim2.new(0, X, 0.5, 0)
-                VersionBadge.Size = UDim2.fromOffset(math.max(VersionWidth, 24), 14)
-                X = X + math.max(VersionWidth, 24) + 8
+                VersionBadge.Size = UDim2.fromOffset(VersionWidth, 14)
+                X = X + VersionWidth + 6
+            end
+
+            if ShowUserSeparator then
+                UserSeparator.Position = UDim2.new(0, X, 0.5, 0)
+                X = X + 7
             end
 
             if ShowUser then
                 UserLabel.Font = Library.Font
-                UserLabel.TextSize = 10
+                UserLabel.TextSize = 9
                 local UserWidth = Measure(UserLabel.Text, UserLabel.Font, UserLabel.TextSize) + 2
                 UserIcon.Position = UDim2.new(0, X, 0.5, 0)
-                X = X + 14
+                X = X + 12
                 UserLabel.Position = UDim2.new(0, X, 0, 0)
                 UserLabel.Size = UDim2.new(0, UserWidth, 1, 0)
-                X = X + UserWidth + (ShowVerified and 2 or 0)
+                X = X + UserWidth + 1
                 if ShowVerified then
                     VerifiedIcon.Position = UDim2.new(0, X, 0.5, 0)
-                    X = X + 13
+                    X = X + 12
                 end
+                X = X + 6
+            end
+
+            if ShowClockSeparator then
+                ClockSeparator.Position = UDim2.new(0, X, 0.5, 0)
                 X = X + 7
             end
 
             if ShowClock then
                 TimeLabel.Font = Library.Font
-                TimeLabel.TextSize = 10
+                TimeLabel.TextSize = 9
                 ClockIcon.Position = UDim2.new(0, X, 0.5, 0)
-                X = X + 14
+                X = X + 12
                 local TimeWidth = Measure(TimeLabel.Text, TimeLabel.Font, TimeLabel.TextSize) + 2
                 TimeLabel.Position = UDim2.new(0, X, 0, 0)
                 TimeLabel.Size = UDim2.new(0, TimeWidth, 1, 0)
-                X = X + TimeWidth + 7
+                X = X + TimeWidth + 6
             end
 
             if ShowDate then
                 DateLabel.Font = Library.Font
-                DateLabel.TextSize = 10
+                DateLabel.TextSize = 9
                 CalendarIcon.Position = UDim2.new(0, X, 0.5, 0)
-                X = X + 14
+                X = X + 12
                 local DateWidth = Measure(DateLabel.Text, DateLabel.Font, DateLabel.TextSize) + 2
                 DateLabel.Position = UDim2.new(0, X, 0, 0)
                 DateLabel.Size = UDim2.new(0, DateWidth, 1, 0)
                 X = X + DateWidth + 2
             end
 
-            Library.Watermark.Size = UDim2.fromOffset(math.max(X + 2, 46), 24)
+            Library.Watermark.Size = UDim2.fromOffset(math.max(X + 8, 46), 24)
             return
         end
 
