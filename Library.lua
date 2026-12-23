@@ -112,6 +112,10 @@ local Library = {
     SkinColors = {};
     SkinRoles = nil;
     SkinDefaults = nil;
+    KnownSkinKeys = nil;
+    WarnUnknownSkinKeys = true;
+    WarnedSkinKeys = {};
+    Tokens = {};
     StyleHooks = {};
     ComponentHandles = {};
     WindowDefaults = {
@@ -560,6 +564,12 @@ local function ResolveSkinColor(Value, Default)
     return Default
 end
 
+local function WarnLibrary(Message)
+    if type(warn) == 'function' then
+        pcall(warn, '[Library] ' .. tostring(Message))
+    end
+end
+
 function Library:GetSkinOption(Key, Default)
     local Skin = Library.ActiveSkinConfig
     if type(Skin) == 'table' and Skin[Key] ~= nil then
@@ -571,16 +581,138 @@ function Library:GetSkinOption(Key, Default)
     return Default
 end
 
-function Library:AnimationsEnabled()
+local TokenNumberLimits = {
+    Padding = { 0, 32 };
+    Gap = { 0, 32 };
+    ControlHeight = { 8, 64 };
+    TitleSize = { 6, 32 };
+}
+
+function Library:ResolveEasingStyle(Style)
+    if typeof(Style) == 'EnumItem' then
+        return Style
+    end
+    if type(Style) == 'table' and type(Style.Name) == 'string' then
+        return Style
+    end
+    if type(Style) == 'string' then
+        local Success, Resolved = pcall(function() return Enum.EasingStyle[Style] end)
+        if Success and Resolved then
+            return Resolved
+        end
+    end
+    return nil
+end
+
+function Library:GetToken(Name, Default)
+    local Tokens = Library.Tokens
+    if type(Tokens) == 'table' and Tokens[Name] ~= nil then
+        return Tokens[Name]
+    end
+    return Default
+end
+
+function Library:GetTokens()
+    local Copy = {}
+    for Key, Value in next, Library.Tokens or {} do
+        Copy[Key] = Value
+    end
+    return Copy
+end
+
+function Library:MergeTokens(Config)
+    if type(Config) ~= 'table' then
+        return false
+    end
+    Library.Tokens = Library.Tokens or {}
+    local Changed = false
+    for Key, Value in next, Config do
+        if TokenNumberLimits[Key] then
+            if Value == false or Value == nil then
+                if Library.Tokens[Key] ~= nil then
+                    Library.Tokens[Key] = nil
+                    Changed = true
+                end
+            else
+                local Number = tonumber(Value)
+                if Number then
+                    local Limit = TokenNumberLimits[Key]
+                    Number = math.clamp(Number, Limit[1], Limit[2])
+                    if Library.Tokens[Key] ~= Number then
+                        Library.Tokens[Key] = Number
+                        Changed = true
+                    end
+                end
+            end
+        elseif Key == 'AnimationStyle' then
+            if Value == false or Value == nil then
+                if Library.Tokens.AnimationStyle ~= nil then
+                    Library.Tokens.AnimationStyle = nil
+                    Changed = true
+                end
+            else
+                local Style = Library:ResolveEasingStyle(Value)
+                if Style and Library.Tokens.AnimationStyle ~= Style then
+                    Library.Tokens.AnimationStyle = Style
+                    Changed = true
+                end
+            end
+        end
+    end
+    return Changed
+end
+
+function Library:SetTokens(Config)
+    local Changed = Library:MergeTokens(Config)
+    if Changed and not Library.ApplyingSkin and Library.ApplyTokenStyles then
+        Library:ApplyTokenStyles()
+    end
+    return Library
+end
+
+function Library:ResetTokens()
+    local HadTokens = next(Library.Tokens or {}) ~= nil
+    Library.Tokens = {}
+    if HadTokens and not Library.ApplyingSkin and Library.ApplyTokenStyles then
+        Library:ApplyTokenStyles()
+    end
+    return Library
+end
+
+function Library:AnimationsEnabled(Owner)
+    if type(Owner) == 'table' and type(Owner.AnimationConfig) == 'table' and type(Owner.AnimationConfig.Enabled) == 'boolean' then
+        return Owner.AnimationConfig.Enabled
+    end
     return Library:GetSkinOption('Animations', false) == true
 end
 
-function Library:GetAnimationDuration(Base)
+function Library:GetAnimationSpeed(Owner)
+    if type(Owner) == 'table' and type(Owner.AnimationConfig) == 'table' then
+        local Speed = tonumber(Owner.AnimationConfig.Speed)
+        if Speed and Speed > 0 then
+            return Speed
+        end
+    end
     local Speed = tonumber(Library:GetSkinOption('AnimationSpeed', 1)) or 1
     if Speed <= 0 then
         Speed = 1
     end
-    return math.max((tonumber(Base) or 0.2) / Speed, 0.01)
+    return Speed
+end
+
+function Library:GetAnimationDuration(Base, Owner)
+    return math.max((tonumber(Base) or 0.2) / Library:GetAnimationSpeed(Owner), 0.01)
+end
+
+function Library:GetAnimationStyle(Owner, Default)
+    local Style = nil
+    if type(Owner) == 'table' and type(Owner.AnimationConfig) == 'table' then
+        Style = Owner.AnimationConfig.Style
+    end
+    if Style == nil then
+        Style = Library:GetToken('AnimationStyle') or Library:GetSkinOption('AnimationStyle')
+    end
+    return Library:ResolveEasingStyle(Style) or Default or Enum.EasingStyle.Quint
 end
 
 function Library:Tween(Object, Duration, Properties, Style, Direction)
@@ -589,7 +721,7 @@ function Library:Tween(Object, Duration, Properties, Style, Direction)
     end
     local Info = TweenInfo.new(
         tonumber(Duration) or 0.2,
-        Style or Enum.EasingStyle.Quint,
+        Style or Library:GetAnimationStyle(),
         Direction or Enum.EasingDirection.Out
     )
     local Tween = TweenService:Create(Object, Info, Properties)
@@ -653,9 +785,9 @@ function Library:ApplyGroupboxStyle(Groupbox)
     end
     local Accent = Library:GetSkinOption('GroupboxAccent', 'Top') or 'Top'
     local Uppercase = Library:GetSkinOption('GroupboxUppercase', false) == true
-    local Padding = tonumber(Library:GetSkinOption('GroupboxPadding', 4)) or 4
+    local Padding = tonumber(Library:GetToken('Padding')) or tonumber(Library:GetSkinOption('GroupboxPadding', 4)) or 4
     Padding = math.clamp(Padding, 0, 24)
-    local TitleSize = tonumber(Library:GetSkinOption('GroupboxTitleSize')) or Library.FontSize
+    local TitleSize = tonumber(Library:GetToken('TitleSize')) or tonumber(Library:GetSkinOption('GroupboxTitleSize')) or Library.FontSize
     local HeaderHeight = 20
     if Accent == 'Divider' then
         HeaderHeight = 26
@@ -808,7 +940,7 @@ function Library:ApplyGroupboxJoin(Sides)
         return
     end
     local Left, Right, Middle = Sides[1], Sides[2], Sides[3]
-    local Gap = tonumber(Library:GetSkinOption('GroupboxGap', 8))
+    local Gap = tonumber(Library:GetToken('Gap')) or tonumber(Library:GetSkinOption('GroupboxGap', 8))
     if Gap == nil then
         Gap = 8
     end
@@ -1136,6 +1268,11 @@ function Library:SetCustomization(Config)
         Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
     end
 
+    local TokensChanged = false
+    if type(Config.Tokens) == 'table' then
+        TokensChanged = Library:MergeTokens(Config.Tokens)
+    end
+
     Library:UpdateColorsUsingRegistry()
     Library:UpdateOutlines()
     Library:UpdateCorners()
@@ -1144,6 +1281,10 @@ function Library:SetCustomization(Config)
     end
     Library:UpdateScrollBars()
     Library:UpdateBlur()
+
+    if TokensChanged and not Library.ApplyingSkin and Library.ApplyTokenStyles then
+        Library:ApplyTokenStyles()
+    end
 end
 
 local function ToThemeColor(Value)
@@ -1265,13 +1406,166 @@ function Library:RunStyleHooks(Object, Kind, Extra)
     return Object
 end
 
+local ExtraSkinKeys = {
+    AnimationStyle = true;
+    KeyPickerFont = true;
+    SidebarProfileInset = true;
+    ProfileBadgeIcon = true;
+    BrandIconSize = true;
+    BrandFallback = true;
+    BrandIcon = true;
+    BrandText = true;
+    ProfileAvatar = true;
+    ProfileDisplayName = true;
+    ProfileUsername = true;
+    ProfileBadge = true;
+    ProfileBadgeColor = true;
+    CheckmarkColor = true;
+    TabIndicatorSide = true;
+    OnApply = true;
+    OnWindow = true;
+    OnTab = true;
+    OnGroupbox = true;
+    OnComponent = true;
+    ApplyToWindows = true;
+    WindowTransparency = true;
+    ResetColors = true;
+    Name = true;
+    Roles = true;
+    ColorRoles = true;
+    Extends = true;
+    Base = true;
+    Tokens = true;
+    TabLayout = true;
+    TabStyle = true;
+    TabPosition = true;
+    TabSidebarWidth = true;
+    TabPadding = true;
+    TabButtonStyle = true;
+    Gradients = true;
+    WindowColor = true;
+    TabBarColor = true;
+    SidebarColor = true;
+    SidebarDividerColor = true;
+    GroupboxColor = true;
+    PanelColor = true;
+    TabButtonColor = true;
+    TabHoverColor = true;
+    TabActiveColor = true;
+    SidebarActiveColor = true;
+}
+
+local function DeepCopySkin(Value)
+    if type(Value) ~= 'table' then
+        return Value
+    end
+    local Copy = {}
+    for Key, Item in next, Value do
+        Copy[Key] = DeepCopySkin(Item)
+    end
+    return Copy
+end
+
+local function IsListTable(Value)
+    if type(Value) ~= 'table' then
+        return false
+    end
+    local Count = 0
+    for Key in next, Value do
+        if type(Key) ~= 'number' then
+            return false
+        end
+        Count = Count + 1
+    end
+    return Count > 0
+end
+
+local function MergeSkinTables(Base, Overrides)
+    local Result = DeepCopySkin(Base or {})
+    for Key, Value in next, Overrides or {} do
+        local Current = Result[Key]
+        if type(Value) == 'table' and type(Current) == 'table' and not IsListTable(Value) and not IsListTable(Current) then
+            Result[Key] = MergeSkinTables(Current, Value)
+        else
+            Result[Key] = DeepCopySkin(Value)
+        end
+    end
+    return Result
+end
+
+function Library:MergeSkins(Base, Overrides)
+    local BaseSkin = Base
+    if type(Base) == 'string' then
+        BaseSkin = Library.Skins and Library.Skins[Base]
+    end
+    if type(BaseSkin) ~= 'table' then
+        return nil
+    end
+    local Merged = MergeSkinTables(BaseSkin, type(Overrides) == 'table' and Overrides or {})
+    Merged.Extends = nil
+    Merged.Base = nil
+    return Merged
+end
+
+function Library:GetSkinKeys()
+    local Keys = {}
+    for Key in next, Library.KnownSkinKeys or {} do
+        table.insert(Keys, Key)
+    end
+    table.sort(Keys)
+    return Keys
+end
+
+function Library:ValidateSkin(Name, Skin)
+    local Unknown = {}
+    if type(Skin) ~= 'table' then
+        return Unknown
+    end
+    local Known = Library.KnownSkinKeys
+    if type(Known) ~= 'table' then
+        return Unknown
+    end
+    local Label = tostring(Name or 'Custom')
+    Library.WarnedSkinKeys = Library.WarnedSkinKeys or {}
+    Library.WarnedSkinKeys[Label] = Library.WarnedSkinKeys[Label] or {}
+    for Key in next, Skin do
+        if type(Key) == 'string' and not Known[Key] then
+            table.insert(Unknown, Key)
+            if Library.WarnUnknownSkinKeys ~= false and not Library.WarnedSkinKeys[Label][Key] then
+                Library.WarnedSkinKeys[Label][Key] = true
+                WarnLibrary(string.format('Unknown skin key "%s" in skin "%s". Use Library:GetSkinKeys() to see valid keys.', Key, Label))
+            end
+        end
+    end
+    return Unknown
+end
+
 function Library:RegisterSkin(Name, Skin)
     if type(Name) ~= 'string' or type(Skin) ~= 'table' then
         return nil
     end
     Library.Skins = Library.Skins or {}
-    Library.Skins[Name] = Skin
-    return Skin
+    local Data = Skin
+    local BaseRef = Skin.Extends or Skin.Base
+    if BaseRef ~= nil then
+        local BaseSkin = type(BaseRef) == 'string' and Library.Skins[BaseRef] or BaseRef
+        if type(BaseSkin) ~= 'table' then
+            WarnLibrary(string.format('Unknown base skin for "%s".', Name))
+            return nil
+        end
+        local Overrides = {}
+        for Key, Value in next, Skin do
+            if Key ~= 'Extends' and Key ~= 'Base' then
+                Overrides[Key] = Value
+            end
+        end
+        Data = MergeSkinTables(BaseSkin, Overrides)
+        Data.Extends = nil
+        Data.Base = nil
+    end
+    Library:ValidateSkin(Name, Data)
+    Library.Skins[Name] = Data
+    return Data
 end
 
 function Library:GetSkin(Name)
@@ -1281,7 +1575,7 @@ function Library:GetSkin(Name)
     return Library.ActiveSkin
 end
 
-function Library:ApplySkin(SkinOrName)
+function Library:ApplySkin(SkinOrName, Overrides)
     local Skin = SkinOrName
     local Name = 'Custom'
     if type(SkinOrName) == 'string' then
@@ -1294,8 +1588,16 @@ function Library:ApplySkin(SkinOrName)
         return false
     end
 
+    if type(Overrides) == 'table' then
+        Library:ValidateSkin(Name, Overrides)
+        Skin = MergeSkinTables(Skin, Overrides)
+    else
+        Library:ValidateSkin(Name, Skin)
+    end
+
     Library.ActiveSkin = Name
     Library.ActiveSkinConfig = Skin
+    Library.ApplyingSkin = true
     local DefinesPalette = false
     for _, Key in next, { 'FontColor', 'MainColor', 'BackgroundColor', 'AccentColor', 'OutlineColor', 'RiskColor' } do
         if Skin[Key] ~= nil then
@@ -1324,11 +1626,18 @@ function Library:ApplySkin(SkinOrName)
         TabLayout = true; TabStyle = true; TabPosition = true; TabSidebarWidth = true;
         TabPadding = true; TabButtonStyle = true; ApplyToWindows = true; WindowTransparency = true;
         ResetColors = true; Name = true; Roles = true; ColorRoles = true;
+        Tokens = true; Extends = true; Base = true;
     }
     local Config = {}
     for Key, Value in next, Skin do
         if not SkipKeys[Key] then
             Config[Key] = Value
+        end
+    end
+    if not Library.RefreshingStyles then
+        Library.Tokens = {}
+        if type(Skin.Tokens) == 'table' then
+            Library:MergeTokens(Skin.Tokens)
         end
     end
     Library:SetCustomization(Config)
@@ -1448,14 +1757,61 @@ function Library:ApplySkin(SkinOrName)
     Library:UpdateScrollBars()
     Library:UpdateBlur()
 
+    Library.ApplyingSkin = false
     if type(Skin.OnApply) == 'function' then
         Library:SafeCallback(Skin.OnApply, Skin, Library, Name)
     end
     return true
 end
 
-function Library:SetSkin(Skin)
-    return Library:ApplySkin(Skin)
+function Library:ApplyTokenStyles()
+    for _, Window in next, Library.Windows or {} do
+        for _, Tab in next, Window.Tabs or {} do
+            for _, Groupbox in next, Tab.Groupboxes or {} do
+                if Library.UpdateGroupboxSkin then
+                    Library:UpdateGroupboxSkin(Groupbox)
+                end
+                if Groupbox.Resize then
+                    Groupbox:Resize()
+                end
+            end
+            for _, SubTab in next, Tab.SubTabs or {} do
+                for _, Groupbox in next, SubTab.Groupboxes or {} do
+                    if Library.UpdateGroupboxSkin then
+                        Library:UpdateGroupboxSkin(Groupbox)
+                    end
+                    if Groupbox.Resize then
+                        Groupbox:Resize()
+                    end
+                end
+            end
+        end
+    end
+    for _, Component in next, Library.ComponentHandles or {} do
+        if Component and not Component.Destroyed and type(Component.ApplySkinStyle) == 'function' then
+            Library:SafeCallback(Component.ApplySkinStyle, Component, Library.ActiveSkinConfig)
+        end
+    end
+    if Library.RefreshGroupboxJoins then
+        Library:RefreshGroupboxJoins()
+    end
+end
+
+function Library:RefreshStyles()
+    local Skin = Library.ActiveSkinConfig
+    if type(Skin) ~= 'table' then
+        return false
+    end
+    local Name = Library.ActiveSkin
+    Library.RefreshingStyles = true
+    Library:ApplySkin(Skin)
+    Library.RefreshingStyles = nil
+    Library.ActiveSkin = Name
+    return true
+end
+
+function Library:SetSkin(Skin, Overrides)
+    return Library:ApplySkin(Skin, Overrides)
 end
 
 function Library:SetTabLayout(Style)
@@ -1542,6 +1898,7 @@ Library.SkinDefaults = {
     TabSidebarWidth = 110;
     TabPadding = 0;
     TabButtonStyle = 'Default';
+    AnimationStyle = 'Quint';
     WindowTransparency = 0;
     TopBarHeight = 25;
     ShowTitle = true;
@@ -1669,6 +2026,7 @@ Library:RegisterSkin('Modern', {
     RiskColor = Color3.fromRGB(255, 92, 110);
     Animations = true;
     AnimationSpeed = 1;
+    AnimationStyle = 'Quint';
     WireframeDrag = false;
     ComponentStyle = 'Modern';
     ButtonCornerRadius = 5;
@@ -1769,6 +2127,24 @@ Library:RegisterSkin('Modern', {
     SliderValueBadgeColor = function() return Library.BackgroundColor:Lerp(Library.FontColor, 0.11) end;
     SliderValueColor = 'FontColor';
 })
+
+do
+    local Known = {}
+    for _, SkinName in next, { 'Default', 'Modern' } do
+        local Skin = Library.Skins[SkinName]
+        if type(Skin) == 'table' then
+            for Key in next, Skin do
+                if type(Key) == 'string' then
+                    Known[Key] = true
+                end
+            end
+        end
+    end
+    for Key in next, ExtraSkinKeys do
+        Known[Key] = true
+    end
+    Library.KnownSkinKeys = Known
+end
 
 function Library:CreateCustomGui(Config)
     Config = Config or {}
@@ -3020,10 +3396,10 @@ function Library:AddToolTip(InfoStr, HoverInstance)
     end)
 end
 
-function Library:OnHighlight(HighlightInstance, Instance, Properties, PropertiesDefault)
+function Library:OnHighlight(HighlightInstance, Instance, Properties, PropertiesDefault, Owner)
     local function ApplyHighlight(Target)
         local Reg = Library.RegistryMap[Instance];
-        local Animated = Library.AnimationsEnabled()
+        local Animated = Library.AnimationsEnabled(Owner)
         local Props = {}
         for Property, ColorIdx in next, Target do
             local Color = Library[ColorIdx] or ColorIdx;
@@ -3037,7 +3413,7 @@ function Library:OnHighlight(HighlightInstance, Instance, Properties, Properties
             end
         end
         if next(Props) then
-            Library:Tween(Instance, Library:GetAnimationDuration(0.12), Props)
+            Library:Tween(Instance, Library:GetAnimationDuration(0.12, Owner), Props, Library:GetAnimationStyle(Owner))
         end
     end
 
@@ -3295,6 +3671,56 @@ function Library:AddComponentAPI(Component, Config)
         Component.IconFallback = DesiredIconFallback
     end
 
+    local function ApplyAnimationInfo(Target, Data)
+        if type(Data) ~= 'table' then
+            return
+        end
+        Target.AnimationConfig = Target.AnimationConfig or {}
+        local AnimConfig = Target.AnimationConfig
+        local Source = type(Data.Animation) == 'table' and Data.Animation or nil
+        if Source then
+            if type(Source.Enabled) == 'boolean' then
+                AnimConfig.Enabled = Source.Enabled
+            elseif type(Source.Animations) == 'boolean' then
+                AnimConfig.Enabled = Source.Animations
+            end
+            local Speed = tonumber(Source.Speed or Source.AnimationSpeed)
+            if Speed and Speed > 0 then
+                AnimConfig.Speed = Speed
+            end
+            local Style = Source.Style
+            if Style == nil then
+                Style = Source.AnimationStyle
+            end
+            if Style == false then
+                AnimConfig.Style = nil
+            elseif Style ~= nil then
+                local Resolved = Library:ResolveEasingStyle(Style)
+                if Resolved then
+                    AnimConfig.Style = Resolved
+                end
+            end
+        end
+        if type(Data.Animations) == 'boolean' then
+            AnimConfig.Enabled = Data.Animations
+        end
+        local Speed = tonumber(Data.AnimationSpeed)
+        if Speed and Speed > 0 then
+            AnimConfig.Speed = Speed
+        end
+        if Data.AnimationStyle ~= nil then
+            if Data.AnimationStyle == false then
+                AnimConfig.Style = nil
+            else
+                local Resolved = Library:ResolveEasingStyle(Data.AnimationStyle)
+                if Resolved then
+                    AnimConfig.Style = Resolved
+                end
+            end
+        end
+    end
+    ApplyAnimationInfo(Component, Info)
+
     local function Resize()
         if Component.Groupbox and Component.Groupbox.Resize then
             Component.Groupbox:Resize()
@@ -3349,6 +3775,52 @@ function Library:AddComponentAPI(Component, Config)
     if not Component.ToggleVisible then
         function Component:ToggleVisible()
             return self:SetVisible(not self.Visible)
+        end
+    end
+    if not Component.SetAnimation then
+        function Component:SetAnimation(Config)
+            if type(Config) == 'number' then
+                Config = { Speed = Config }
+            end
+            if type(Config) ~= 'table' then
+                return self
+            end
+            local Data = {}
+            if type(Config.Enabled) == 'boolean' then
+                Data.Animations = Config.Enabled
+            end
+            if type(Config.Animations) == 'boolean' then
+                Data.Animations = Config.Animations
+            end
+            local Speed = Config.Speed
+            if Speed == nil then
+                Speed = Config.AnimationSpeed
+            end
+            if Speed ~= nil then
+                Data.AnimationSpeed = Speed
+            end
+            local Style = Config.Style
+            if Style == nil then
+                Style = Config.AnimationStyle
+            end
+            if Style ~= nil then
+                Data.AnimationStyle = Style
+            end
+            if type(Config.Animation) == 'table' then
+                Data.Animation = Config.Animation
+            end
+            ApplyAnimationInfo(self, Data)
+            return self
+        end
+    end
+    if not Component.GetAnimation then
+        function Component:GetAnimation()
+            local Source = self.AnimationConfig or {}
+            return {
+                Enabled = Source.Enabled;
+                Speed = Source.Speed;
+                Style = Source.Style;
+            }
         end
     end
     if not Component.SetEnabled then
@@ -5057,7 +5529,8 @@ do
                 });
                 Library:OnHighlight(Button, Button, 
                     { TextColor3 = 'AccentColor' },
-                    { TextColor3 = 'FontColor' }
+                    { TextColor3 = 'FontColor' },
+                    ColorPicker
                 );
                 Button.InputBegan:Connect(function(Input)
                     if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
@@ -6417,7 +6890,8 @@ do
             });
             Library:OnHighlight(Outer, Outer,
                 { BorderColor3 = 'AccentColor' },
-                { BorderColor3 = 'Black' }
+                { BorderColor3 = 'Black' },
+                Button
             );
             if Button.Popup then
                 Button.PopupInstance, Button.PopupGear = Library:CreatePopupButton(Inner, Button.Popup)
@@ -6505,7 +6979,8 @@ do
         Button.Type = 'Button'
         function Button:ApplySkinStyle()
             local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
-            Button.Outer.Size = UDim2.new(1, Modern and 0 or -4, 0, Modern and 24 or 20)
+            local Height = tonumber(Library:GetToken('ControlHeight')) or (Modern and 24 or 20)
+            Button.Outer.Size = UDim2.new(1, Modern and 0 or -4, 0, Height)
             local Radius = Modern and (tonumber(Library:GetSkinOption('ButtonCornerRadius', 5)) or 5) or nil
             local Corner = Radius and UDim.new(0, Radius) or Library.CornerRadius
             Library:SetCorner(Button.Outer, Corner)
@@ -6729,7 +7204,8 @@ do
         });
         Library:OnHighlight(TextBoxOuter, TextBoxOuter,
             { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
+            { BorderColor3 = 'Black' },
+            Textbox
         );
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, TextBoxOuter)
@@ -6855,7 +7331,8 @@ do
         Textbox.Type = 'Input'
         function Textbox:ApplySkinStyle()
             local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
-            TextBoxOuter.Size = UDim2.new(1, Modern and 0 or -4, 0, Modern and 24 or 20)
+            local Height = tonumber(Library:GetToken('ControlHeight')) or (Modern and 24 or 20)
+            TextBoxOuter.Size = UDim2.new(1, Modern and 0 or -4, 0, Height)
             local Radius = Modern and (tonumber(Library:GetSkinOption('InputCornerRadius', 5)) or 5) or Library.CornerRadius
             Library:SetCorner(TextBoxOuter, Radius)
             Library:SetCorner(TextBoxInner, Radius)
@@ -7033,7 +7510,8 @@ do
         });
         Library:OnHighlight(ToggleRegion, ToggleOuter,
             { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
+            { BorderColor3 = 'Black' },
+            Toggle
         );
         function Toggle:UpdateColors()
             Toggle:Display();
@@ -7074,9 +7552,12 @@ do
             if DisplayStyle == 'ToggleSwitch' then
                 Knob.BackgroundColor3 = GetToggleKnobColor()
                 Knob.Size = UDim2.fromOffset(ControlHeight - 4, ControlHeight - 4)
-                TweenService:Create(Knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                    Position = UDim2.fromOffset(On and (ControlWidth - ControlHeight) or 2, 2)
-                }):Play()
+                local TargetPosition = UDim2.fromOffset(On and (ControlWidth - ControlHeight) or 2, 2)
+                if Library:AnimationsEnabled(Toggle) then
+                    Library:Tween(Knob, Library:GetAnimationDuration(0.12, Toggle), { Position = TargetPosition }, Library:GetAnimationStyle(Toggle, Enum.EasingStyle.Quad), Enum.EasingDirection.Out)
+                else
+                    Knob.Position = TargetPosition
+                end
             end
         end;
 
@@ -7479,7 +7960,8 @@ do
         });
         Library:OnHighlight(SliderOuter, SliderOuter,
             { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
+            { BorderColor3 = 'Black' },
+            Slider
         );
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, SliderOuter)
@@ -8377,7 +8859,8 @@ do
         });
         Library:OnHighlight(DropdownOuter, DropdownOuter,
             { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
+            { BorderColor3 = 'Black' },
+            Dropdown
         );
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, DropdownOuter)
@@ -8606,7 +9089,8 @@ do
 
                 Library:OnHighlight(Button, Button,
                     { BorderColor3 = 'AccentColor', ZIndex = 24 },
-                    { BorderColor3 = 'OutlineColor', ZIndex = 23 }
+                    { BorderColor3 = 'OutlineColor', ZIndex = 23 },
+                    Dropdown
                 );
                 local Selected;
 
@@ -8758,11 +9242,11 @@ do
             end
             ListOuter.Visible = true;
             Library.OpenedFrames[ListOuter] = true;
-            if Library.AnimationsEnabled() then
-                local Duration = Library:GetAnimationDuration(0.16)
+            if Library:AnimationsEnabled(Dropdown) then
+                local Duration = Library:GetAnimationDuration(0.16, Dropdown)
                 ListScale.Scale = 0.96
-                Library:Tween(ListScale, Duration, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                Library:Tween(DropdownArrow, Duration, { Rotation = 180 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                Library:Tween(ListScale, Duration, { Scale = 1 }, Library:GetAnimationStyle(Dropdown, Enum.EasingStyle.Quint), Enum.EasingDirection.Out)
+                Library:Tween(DropdownArrow, Duration, { Rotation = 180 }, Library:GetAnimationStyle(Dropdown, Enum.EasingStyle.Quad), Enum.EasingDirection.Out)
             else
                 ListScale.Scale = 1
                 DropdownArrow.Rotation = 180;
@@ -8772,8 +9256,8 @@ do
         function Dropdown:CloseDropdown()
             ListOuter.Visible = false;
             Library.OpenedFrames[ListOuter] = nil;
-            if Library.AnimationsEnabled() then
-                Library:Tween(DropdownArrow, Library:GetAnimationDuration(0.14), { Rotation = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            if Library:AnimationsEnabled(Dropdown) then
+                Library:Tween(DropdownArrow, Library:GetAnimationDuration(0.14, Dropdown), { Rotation = 0 }, Library:GetAnimationStyle(Dropdown, Enum.EasingStyle.Quad), Enum.EasingDirection.Out)
             else
                 DropdownArrow.Rotation = 0;
             end
@@ -9406,7 +9890,8 @@ do
             end
             Library:OnHighlight(Outer, Outer,
                 { BorderColor3 = 'AccentColor' },
-                { BorderColor3 = 'Black' }
+                { BorderColor3 = 'Black' },
+                Segmented
             )
             Library:ConnectTap(Outer, function()
                 if Segmented.Enabled == false then
@@ -9679,7 +10164,8 @@ do
             })
             Library:OnHighlight(Region, CircleOuter,
                 { BorderColor3 = 'AccentColor' },
-                { BorderColor3 = 'Black' }
+                { BorderColor3 = 'Black' },
+                Radio
             )
             Library:ConnectTap(Region, function()
                 if Radio.Enabled == false then
@@ -9856,7 +10342,8 @@ do
         Library:SetCorner(HandleHigh, 2)
         Library:OnHighlight(SliderOuter, SliderOuter,
             { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
+            { BorderColor3 = 'Black' },
+            Slider
         )
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, SliderOuter)
@@ -10216,7 +10703,8 @@ do
         })
         Library:OnHighlight(Outer, Outer,
             { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
+            { BorderColor3 = 'Black' },
+            TextArea
         )
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, Outer)
@@ -17154,9 +17642,9 @@ function Library:Notify(Text, Time)
     local fixedWidth = tonumber(cfg.Width)
     local finalWidth = fixedWidth and math.max(fixedWidth, minWidth)
         or math.ceil(math.clamp(XSize + (ModernNotify and 42 or 12) + barExtra, minWidth, maxWidth))
-    if ModernNotify and Library.AnimationsEnabled() then
+    if ModernNotify and Library:AnimationsEnabled() then
         NotifyScale.Scale = 0.96
-        Library:Tween(NotifyScale, Library:GetAnimationDuration(0.2), { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        Library:Tween(NotifyScale, Library:GetAnimationDuration(0.2), { Scale = 1 }, Library:GetAnimationStyle(nil, Enum.EasingStyle.Quint), Enum.EasingDirection.Out)
     end
     pcall(NotifyOuter.TweenSize, NotifyOuter,
         UDim2.new(0, finalWidth, 0, YSize), 'Out', 'Quad', 0.4, true);
@@ -17282,7 +17770,16 @@ function Library:CreateWindow(...)
 
     local Window = {
         Tabs = {};
+        ChromeOptions = {};
     };
+
+    local function WindowOption(Key, Default)
+        local Overrides = Window.ChromeOptions
+        if type(Overrides) == 'table' and Overrides[Key] ~= nil then
+            return Overrides[Key]
+        end
+        return Library:GetSkinOption(Key, Default)
+    end
 
     local Outer = Library:Create('Frame', {
         AnchorPoint = Config.AnchorPoint,
@@ -17611,7 +18108,7 @@ function Library:CreateWindow(...)
         Parent = SidebarBrand;
     });
     local function GetSearchBackdropColor()
-        return ResolveSkinColor(Library:GetSkinOption('SearchBackgroundColor', 'MainColor'), Library.MainColor)
+        return ResolveSkinColor(WindowOption('SearchBackgroundColor', 'MainColor'), Library.MainColor)
     end
     local SidebarSearchBox = Library:Create('Frame', {
         Name = 'SidebarSearch';
@@ -17825,8 +18322,8 @@ function Library:CreateWindow(...)
         if not SuccessDisplay or type(DisplayName) ~= 'string' or DisplayName == '' then
             DisplayName = Username
         end
-        local OverrideDisplay = Library:GetSkinOption('ProfileDisplayName')
-        local OverrideUser = Library:GetSkinOption('ProfileUsername')
+        local OverrideDisplay = WindowOption('ProfileDisplayName')
+        local OverrideUser = WindowOption('ProfileUsername')
         if type(OverrideDisplay) == 'string' and OverrideDisplay ~= '' then
             DisplayName = OverrideDisplay
         end
@@ -17835,7 +18332,7 @@ function Library:CreateWindow(...)
         end
         SidebarProfileName.Text = tostring(DisplayName)
         SidebarProfileTag.Text = '@' .. tostring(Username)
-        local OverrideAvatar = Library:GetSkinOption('ProfileAvatar')
+        local OverrideAvatar = WindowOption('ProfileAvatar')
         if type(OverrideAvatar) == 'string' and OverrideAvatar ~= '' then
             SidebarProfileImage.Image = OverrideAvatar
         elseif SuccessId and tonumber(UserId) then
@@ -17912,7 +18409,7 @@ function Library:CreateWindow(...)
         return Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
     end)
     SetDynamicColor(SidebarProfileBadge, 'TextColor3', function()
-        return ResolveSkinColor(Library:GetSkinOption('ProfileBadgeColor'), Library.AccentColor)
+        return ResolveSkinColor(WindowOption('ProfileBadgeColor'), Library.AccentColor)
     end)
     SetDynamicColor(SidebarProfileTag, 'TextColor3', function()
         return Library.FontColor:Lerp(Library.BackgroundColor, 0.42)
@@ -18056,7 +18553,7 @@ function Library:CreateWindow(...)
 
     local function RefreshSidebarSections()
         local Sidebar = IsSidebarLayout()
-        local HasSections = Sidebar and type(Library:GetSkinOption('SidebarSections')) == 'table'
+        local HasSections = Sidebar and type(WindowOption('SidebarSections')) == 'table'
         local Ordered = {}
         for _, T in next, Window.Tabs do
             table.insert(Ordered, T)
@@ -18113,7 +18610,7 @@ function Library:CreateWindow(...)
     end
 
     local function IsFlushSidebar()
-        return Library:GetSkinOption('SidebarFlush', false) == true and IsSidebarLayout()
+        return WindowOption('SidebarFlush', false) == true and IsSidebarLayout()
     end
 
     local function ApplySidebarGeometry()
@@ -18121,7 +18618,7 @@ function Library:CreateWindow(...)
         local TopStart = T > 0 and T + 4 or 4
         local Edge = TopStart + 8
         local Flush = IsFlushSidebar()
-        local Divider = Flush and Library:GetSkinOption('SidebarDivider', false) == true and 1 or 0
+        local Divider = Flush and WindowOption('SidebarDivider', false) == true and 1 or 0
         if Flush then
             if TabLayout == 'LeftSidebar' then
                 SetFramePosition(TabBarOuter, UDim2.new(0, 0, 0, 0))
@@ -18169,7 +18666,7 @@ function Library:CreateWindow(...)
                 TabListLayout.VerticalAlignment = Enum.VerticalAlignment.Top
             end
             SetListPadding(math.max(TabPadding or 0, 4))
-            local Inset = tonumber(Library:GetSkinOption('SidebarInset', 4)) or 4
+            local Inset = tonumber(WindowOption('SidebarInset', 4)) or 4
             Inset = math.clamp(Inset, 0, 32)
             SetFramePosition(TabArea, UDim2.fromOffset(Inset, 4))
             SetFrameSize(TabArea, UDim2.new(1, -Inset * 2, 1, -8))
@@ -18306,7 +18803,7 @@ function Library:CreateWindow(...)
     end
 
     local function UpdateActiveTabHeader(Tab)
-        local Mode = Library:GetSkinOption('ActiveTabHeader')
+        local Mode = WindowOption('ActiveTabHeader')
         local ShowTop = Mode == 'TopBar' and TopBarHeight > 0
         local ShowContent = Mode == 'Content'
         if not ShowTop and not ShowContent then
@@ -18323,7 +18820,7 @@ function Library:CreateWindow(...)
         TopTabHeader.Visible = ShowTop
         ContentHeader.Visible = ShowContent
         local Name = Tab.Name
-        local Uppercase = Library:GetSkinOption('ActiveTabHeaderUppercase', false) == true
+        local Uppercase = WindowOption('ActiveTabHeaderUppercase', false) == true
         local Display = Uppercase and Name:upper() or Name
         local IconName = nil
         local IconFallback = nil
@@ -18338,21 +18835,21 @@ function Library:CreateWindow(...)
         end
         local HasIcon = type(IconName) == 'string' and IconName ~= ''
         local FontSize = Library.FontSize + 1
-        local HeaderFontName = Library:GetSkinOption('ActiveTabHeaderFont')
+        local HeaderFontName = WindowOption('ActiveTabHeaderFont')
         local HeaderFont = type(HeaderFontName) == 'string' and ResolveFont(HeaderFontName) or Library.Font
         TopTabHeaderLabel.Font = HeaderFont
         ContentHeaderLabel.Font = HeaderFont
         local TextWidth = Library:GetTextBounds(Display, HeaderFont, FontSize)
-        local Align = Library:GetSkinOption('ActiveTabHeaderAlign', 'Center')
+        local Align = WindowOption('ActiveTabHeaderAlign', 'Center')
         if ShowTop then
             local Width = math.ceil(TextWidth + (HasIcon and 24 or 0) + 14)
             TopTabHeader.Size = UDim2.new(0, Width, 0, TopBarHeight)
             if Align == 'Left' then
                 local Left = 0
                 if IsFlushSidebar() then
-                    Left = TabSidebarWidth + (Library:GetSkinOption('SidebarDivider', false) == true and 1 or 0)
+                    Left = TabSidebarWidth + (WindowOption('SidebarDivider', false) == true and 1 or 0)
                 end
-                Left = Left + (tonumber(Library:GetSkinOption('ActiveTabHeaderInset', 14)) or 14)
+                Left = Left + (tonumber(WindowOption('ActiveTabHeaderInset', 14)) or 14)
                 TopTabHeader.AnchorPoint = Vector2.new(0, 0)
                 TopTabHeader.Position = UDim2.new(0, Left, 0, 0)
             else
@@ -18371,9 +18868,9 @@ function Library:CreateWindow(...)
         end
         if ShowContent then
             local Width = math.ceil(TextWidth + (HasIcon and 26 or 0) + 20)
-            local HeaderHeight = tonumber(Library:GetSkinOption('ContentHeaderHeight', 26)) or 26
-            local HeaderInset = tonumber(Library:GetSkinOption('ContentHeaderInset', 8)) or 8
-            local HeaderRadius = tonumber(Library:GetSkinOption('ContentHeaderCornerRadius', 7)) or 7
+            local HeaderHeight = tonumber(WindowOption('ContentHeaderHeight', 26)) or 26
+            local HeaderInset = tonumber(WindowOption('ContentHeaderInset', 8)) or 8
+            local HeaderRadius = tonumber(WindowOption('ContentHeaderCornerRadius', 7)) or 7
             ContentHeader.Position = UDim2.new(0, HeaderInset, 0, 6)
             ContentHeader.Size = UDim2.new(0, Width, 0, HeaderHeight)
             Library:SetCorner(ContentHeader, UDim.new(0, HeaderRadius))
@@ -18390,7 +18887,7 @@ function Library:CreateWindow(...)
     end
 
     local function ApplyChrome()
-        local T = tonumber(Library:GetSkinOption('TopBarHeight', 25))
+        local T = tonumber(WindowOption('TopBarHeight', 25))
         if not T then
             T = 25
         end
@@ -18399,14 +18896,14 @@ function Library:CreateWindow(...)
         end
         TopBarHeight = T
         Window.TopBarHeight = T
-        local ShowHeaderDivider = Library:GetSkinOption('TopBarDivider', false) == true and T > 0
+        local ShowHeaderDivider = WindowOption('TopBarDivider', false) == true and T > 0
         HeaderDivider.Visible = ShowHeaderDivider
         if ShowHeaderDivider then
             HeaderDivider.Position = UDim2.new(0, 0, 0, T - 1)
             HeaderDivider.Size = UDim2.new(1, 0, 0, 1)
         end
-        local ShowTitleOpt = Library:GetSkinOption('ShowTitle', true) ~= false
-        local ShowMapOpt = Library:GetSkinOption('ShowMapName', true) ~= false
+        local ShowTitleOpt = WindowOption('ShowTitle', true) ~= false
+        local ShowMapOpt = WindowOption('ShowMapName', true) ~= false
         WindowLabel.Visible = ShowTitleOpt
         MapNameLabel.Visible = ShowMapOpt
         local TitleHeight = T > 0 and T or 25
@@ -18415,14 +18912,14 @@ function Library:CreateWindow(...)
         MapNameLabel.Position = UDim2.new(1, -7, 0, 0)
         MapNameLabel.Size = UDim2.new(0, 0, 0, TitleHeight)
 
-        local BrandTitle = Library:GetSkinOption('BrandTitle', false) == true
-        local BrandText = Library:GetSkinOption('BrandText')
+        local BrandTitle = WindowOption('BrandTitle', false) == true
+        local BrandText = WindowOption('BrandText')
         if BrandTitle then
             BrandText = WindowLabel.Text
         end
-        local BrandIcon = Library:GetSkinOption('BrandIcon')
-        local BrandPosition = Library:GetSkinOption('BrandPosition') or 'TopLeft'
-        local BrandFallback = Library:GetSkinOption('BrandFallback') or '✦'
+        local BrandIcon = WindowOption('BrandIcon')
+        local BrandPosition = WindowOption('BrandPosition') or 'TopLeft'
+        local BrandFallback = WindowOption('BrandFallback') or '✦'
         local HasBrand = BrandTitle or (type(BrandText) == 'string' and BrandText ~= '') or (type(BrandIcon) == 'string' and BrandIcon ~= '')
         local TopBrandVisible = HasBrand and BrandPosition ~= 'Sidebar' and T > 0
         local SidebarBrandVisible = HasBrand and BrandPosition == 'Sidebar'
@@ -18430,9 +18927,9 @@ function Library:CreateWindow(...)
         SidebarBrand.Visible = SidebarBrandVisible
         if HasBrand then
             local BrandLabelText = tostring(BrandText or '')
-            local BrandTextSize = tonumber(Library:GetSkinOption('BrandSize')) or (Library.FontSize + 1)
-            local BrandIconSize = tonumber(Library:GetSkinOption('BrandIconSize')) or 16
-            local BrandFontName = Library:GetSkinOption('BrandFont')
+            local BrandTextSize = tonumber(WindowOption('BrandSize')) or (Library.FontSize + 1)
+            local BrandIconSize = tonumber(WindowOption('BrandIconSize')) or 16
+            local BrandFontName = WindowOption('BrandFont')
             for _, Part in next, { { TopBrand; TopBrandIcon; TopBrandLabel }; { SidebarBrand; SidebarBrandIcon; SidebarBrandLabel } } do
                 local Frame, Icon, Label = Part[1], Part[2], Part[3]
                 Label.Text = BrandLabelText
@@ -18457,7 +18954,7 @@ function Library:CreateWindow(...)
                     Label.Size = UDim2.new(1, 0, 1, 0)
                 end
                 if Frame == SidebarBrand and BrandLabelText ~= '' then
-                    local FitInset = tonumber(Library:GetSkinOption('SidebarBrandInset', 12)) or 12
+                    local FitInset = tonumber(WindowOption('SidebarBrandInset', 12)) or 12
                     local FitWidth = TabSidebarWidth - FitInset * 2 - (HasBrandIcon and (BrandIconSize + 8) or 0)
                     if FitWidth > 8 then
                         local TextWidth = Library:GetTextBounds(BrandLabelText, Label.Font, BrandTextSize)
@@ -18467,12 +18964,12 @@ function Library:CreateWindow(...)
                     end
                 end
                 SetDynamicColor(Label, 'TextColor3', function()
-                    return ResolveSkinColor(Library:GetSkinOption('BrandColor'), Library.FontColor)
+                    return ResolveSkinColor(WindowOption('BrandColor'), Library.FontColor)
                 end)
                 SetDynamicColor(Icon, 'TextColor3', function()
-                    local C = Library:GetSkinOption('BrandIconColor')
+                    local C = WindowOption('BrandIconColor')
                     if C == nil then
-                        C = Library:GetSkinOption('BrandColor')
+                        C = WindowOption('BrandColor')
                     end
                     if C == nil then
                         C = 'AccentColor'
@@ -18482,16 +18979,16 @@ function Library:CreateWindow(...)
             end
         end
         if TopBrandVisible then
-            local TopBrandInset = tonumber(Library:GetSkinOption('TopBrandInset', 14)) or 14
+            local TopBrandInset = tonumber(WindowOption('TopBrandInset', 14)) or 14
             TopBrand.Position = UDim2.new(0, TopBrandInset, 0, 0)
             TopBrand.Size = UDim2.new(0, 220, 0, T)
         end
-        local BrandHeight = tonumber(Library:GetSkinOption('SidebarBrandHeight', 38)) or 38
-        local BrandInset = tonumber(Library:GetSkinOption('SidebarBrandInset', 12)) or 12
-        local SearchInset = tonumber(Library:GetSkinOption('SidebarSearchInset', 10)) or 10
+        local BrandHeight = tonumber(WindowOption('SidebarBrandHeight', 38)) or 38
+        local BrandInset = tonumber(WindowOption('SidebarBrandInset', 12)) or 12
+        local SearchInset = tonumber(WindowOption('SidebarSearchInset', 10)) or 10
 
-        local SearchPosition = Library:GetSkinOption('SearchPosition')
-        local SearchPlaceholder = Library:GetSkinOption('SearchPlaceholder')
+        local SearchPosition = WindowOption('SearchPosition')
+        local SearchPlaceholder = WindowOption('SearchPlaceholder')
         local SidebarSearchVisible = SearchPosition == 'Sidebar'
         local TopSearchVisible = SearchPosition == 'TopBar' and T > 0
         SidebarSearchBox.Visible = SidebarSearchVisible
@@ -18504,14 +19001,14 @@ function Library:CreateWindow(...)
             TopSearchInput.PlaceholderText = Placeholder
         end
         if TopSearchVisible then
-            local SearchWidth = tonumber(Library:GetSkinOption('TopSearchWidth', 150)) or 150
-            local SearchHeight = tonumber(Library:GetSkinOption('TopSearchHeight', 24)) or 24
-            local SearchRight = tonumber(Library:GetSkinOption('TopSearchRight', 14)) or 14
+            local SearchWidth = tonumber(WindowOption('TopSearchWidth', 150)) or 150
+            local SearchHeight = tonumber(WindowOption('TopSearchHeight', 24)) or 24
+            local SearchRight = tonumber(WindowOption('TopSearchRight', 14)) or 14
             TopSearchBox.AnchorPoint = Vector2.new(1, 0.5)
             TopSearchBox.Position = UDim2.new(1, -SearchRight, 0, T / 2)
             TopSearchBox.Size = UDim2.new(0, SearchWidth, 0, SearchHeight)
         end
-        local SearchRadius = tonumber(Library:GetSkinOption('TopSearchCornerRadius', 7)) or 7
+        local SearchRadius = tonumber(WindowOption('TopSearchCornerRadius', 7)) or 7
         Library:SetCorner(TopSearchBox, UDim.new(0, math.clamp(SearchRadius, 0, 24)))
 
         local HeaderHeight = 0
@@ -18532,13 +19029,13 @@ function Library:CreateWindow(...)
         Chrome.SidebarHeaderHeight = HeaderHeight
         SidebarHeader.Size = UDim2.new(1, 0, 0, HeaderHeight)
 
-        local ShowProfile = Library:GetSkinOption('SidebarProfile', false) == true and SidebarBrandVisible and IsSidebarLayout()
+        local ShowProfile = WindowOption('SidebarProfile', false) == true and SidebarBrandVisible and IsSidebarLayout()
         local ProfileHeight = 0
         SidebarProfile.Visible = ShowProfile
         if ShowProfile then
             ResolveSidebarProfile()
-            ProfileHeight = math.clamp(tonumber(Library:GetSkinOption('SidebarProfileHeight', 44)) or 44, 24, 72)
-            local ProfileInset = tonumber(Library:GetSkinOption('SidebarProfileInset')) or SearchInset
+            ProfileHeight = math.clamp(tonumber(WindowOption('SidebarProfileHeight', 44)) or 44, 24, 72)
+            local ProfileInset = tonumber(WindowOption('SidebarProfileInset')) or SearchInset
             local AvatarSize = 28
             SidebarProfile.Size = UDim2.new(1, 0, 0, ProfileHeight)
             SidebarProfileDivider.Position = UDim2.new(0, ProfileInset, 0, 0)
@@ -18549,32 +19046,32 @@ function Library:CreateWindow(...)
             SidebarProfileNameRow.Size = UDim2.new(1, -(ProfileInset * 2 + AvatarSize + 8), 0, 16)
             SidebarProfileTag.Position = UDim2.new(0, ProfileInset + AvatarSize + 8, 0, 23)
             SidebarProfileTag.Size = UDim2.new(1, -(ProfileInset * 2 + AvatarSize + 8), 0, 13)
-            local ProfileFontName = Library:GetSkinOption('ProfileNameFont')
+            local ProfileFontName = WindowOption('ProfileNameFont')
             SidebarProfileName.Font = type(ProfileFontName) == 'string' and ResolveFont(ProfileFontName) or Library.Font
             SidebarProfileName.TextSize = math.max(Library.FontSize, 8)
             SidebarProfileTag.TextSize = math.max(Library.FontSize - 2, 8)
-            local BadgeOn = Library:GetSkinOption('ProfileBadge', true) ~= false
+            local BadgeOn = WindowOption('ProfileBadge', true) ~= false
             SidebarProfileBadge.Visible = BadgeOn
             if BadgeOn then
-                Library:SetIcon(SidebarProfileBadge, Library:GetSkinOption('ProfileBadgeIcon') or 'badge-check', '✓')
+                Library:SetIcon(SidebarProfileBadge, WindowOption('ProfileBadgeIcon') or 'badge-check', '✓')
             end
         end
         Chrome.SidebarProfileHeight = ProfileHeight
 
         SetDynamicColor(TopTabHeaderLabel, 'TextColor3', function()
-            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderColor'), Library.FontColor)
+            return ResolveSkinColor(WindowOption('ActiveTabHeaderColor'), Library.FontColor)
         end)
         SetDynamicColor(TopTabHeaderIcon, 'TextColor3', function()
-            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderIconColor'), Library.AccentColor)
+            return ResolveSkinColor(WindowOption('ActiveTabHeaderIconColor'), Library.AccentColor)
         end)
         SetDynamicColor(ContentHeaderLabel, 'TextColor3', function()
-            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderColor'), Library.FontColor)
+            return ResolveSkinColor(WindowOption('ActiveTabHeaderColor'), Library.FontColor)
         end)
         SetDynamicColor(ContentHeaderIcon, 'TextColor3', function()
-            return ResolveSkinColor(Library:GetSkinOption('ActiveTabHeaderIconColor'), Library.AccentColor)
+            return ResolveSkinColor(WindowOption('ActiveTabHeaderIconColor'), Library.AccentColor)
         end)
 
-        local Mode = Library:GetSkinOption('ActiveTabHeader')
+        local Mode = WindowOption('ActiveTabHeader')
         local Flush = IsFlushSidebar()
         local Top = 8 + (Mode == 'Content' and 34 or 0)
         if Flush then
@@ -18582,7 +19079,7 @@ function Library:CreateWindow(...)
                 Top = T + 4
             elseif Mode == 'Content' then
                 local HeaderTop = 6
-                local HeaderSize = tonumber(Library:GetSkinOption('ContentHeaderHeight', 26)) or 26
+                local HeaderSize = tonumber(WindowOption('ContentHeaderHeight', 26)) or 26
                 Top = HeaderTop + HeaderSize + 6
             else
                 Top = 4
@@ -18856,6 +19353,33 @@ function Library:CreateWindow(...)
         return Window
     end
 
+    function Window:SetChromeOptions(Options)
+        if type(Options) ~= 'table' then
+            return self
+        end
+        Library:ValidateSkin('WindowChrome', Options)
+        Window.ChromeOptions = Window.ChromeOptions or {}
+        for Key, Value in next, Options do
+            Window.ChromeOptions[Key] = Value
+        end
+        if Window.ApplyChrome then
+            Window:ApplyChrome()
+        end
+        return self
+    end
+
+    function Window:GetChromeOptions()
+        return Window.ChromeOptions or {}
+    end
+
+    function Window:ResetChromeOptions()
+        Window.ChromeOptions = {}
+        if Window.ApplyChrome then
+            Window:ApplyChrome()
+        end
+        return self
+    end
+
     function Window:UpdateActiveTabHeader(Tab)
         UpdateActiveTabHeader(Tab)
         return Window
@@ -18949,7 +19473,7 @@ function Library:CreateWindow(...)
 
     function Window:SetWindowTitle(Title)
         WindowLabel.Text = Title;
-        if Library.GetSkinOption and Library:GetSkinOption('BrandTitle', false) == true and Window.ApplyChrome then
+        if Library.GetSkinOption and WindowOption('BrandTitle', false) == true and Window.ApplyChrome then
             Window:ApplyChrome();
         end
     end;
@@ -19068,7 +19592,7 @@ function Library:CreateWindow(...)
             TabButton.BackgroundTransparency = Transparency
             local Indicator = Tab.Indicator
             if Indicator then
-                local IndicatorEnabled = Library:GetSkinOption('TabIndicator', true) ~= false
+                local IndicatorEnabled = WindowOption('TabIndicator', true) ~= false
                 local ShowIndicator = Active and IndicatorEnabled and not (Style == 'Pill' and not Sidebar)
                 Indicator.Visible = ShowIndicator
                 if Sidebar then
@@ -19078,7 +19602,7 @@ function Library:CreateWindow(...)
                         Indicator.Position = UDim2.new(0, 3, 0.5, -7)
                     end
                     Indicator.Size = UDim2.fromOffset(3, 14)
-                elseif IsBelowLayout() or Library:GetSkinOption('TabIndicatorSide') == 'Bottom' then
+                elseif IsBelowLayout() or WindowOption('TabIndicatorSide') == 'Bottom' then
                     Indicator.Position = UDim2.new(0, 0, 1, -2)
                     Indicator.Size = UDim2.new(1, 0, 0, 2)
                 else
@@ -19090,11 +19614,11 @@ function Library:CreateWindow(...)
             local LabelData = Library.RegistryMap[TabButtonLabel]
             if LabelData then
                 LabelData.Properties.TextColor3 = function()
-                    local C = Tab.Active and Library:GetSkinOption('TabTextActiveColor') or Library:GetSkinOption('TabTextInactiveColor')
+                    local C = Tab.Active and WindowOption('TabTextActiveColor') or WindowOption('TabTextInactiveColor')
                     return ResolveSkinColor(C, Library.FontColor)
                 end
             end
-            local TargetLabelColor = ResolveSkinColor(Active and Library:GetSkinOption('TabTextActiveColor') or Library:GetSkinOption('TabTextInactiveColor'), Library.FontColor)
+            local TargetLabelColor = ResolveSkinColor(Active and WindowOption('TabTextActiveColor') or WindowOption('TabTextInactiveColor'), Library.FontColor)
             if Library.AnimationsEnabled() then
                 Library:Tween(TabButtonLabel, Library:GetAnimationDuration(0.16), { TextColor3 = TargetLabelColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
             else
@@ -19105,11 +19629,11 @@ function Library:CreateWindow(...)
                 local IconData = Library.RegistryMap[Tab.IconObject]
                 if IconData then
                     IconData.Properties.TextColor3 = function()
-                        local C = Tab.Active and Library:GetSkinOption('TabIconActiveColor') or Library:GetSkinOption('TabIconInactiveColor')
+                        local C = Tab.Active and WindowOption('TabIconActiveColor') or WindowOption('TabIconInactiveColor')
                         return ResolveSkinColor(C, Library.FontColor)
                     end
                 end
-                local TargetIconColor = ResolveSkinColor(Active and Library:GetSkinOption('TabIconActiveColor') or Library:GetSkinOption('TabIconInactiveColor'), Library.FontColor)
+                local TargetIconColor = ResolveSkinColor(Active and WindowOption('TabIconActiveColor') or WindowOption('TabIconInactiveColor'), Library.FontColor)
                 if Library.AnimationsEnabled() then
                     Library:Tween(Tab.IconObject, Library:GetAnimationDuration(0.16), { TextColor3 = TargetIconColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
                 else
@@ -19122,20 +19646,20 @@ function Library:CreateWindow(...)
             local Sidebar = TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar'
             local Style = NormalizeTabButtonStyle(TabButtonStyle) or 'Default'
             local DisplayName = Name
-            if Library:GetSkinOption('TabUppercase', false) == true then
+            if WindowOption('TabUppercase', false) == true then
                 DisplayName = DisplayName:upper()
             end
             if TabButtonLabel.Text ~= DisplayName then
                 TabButtonLabel.Text = DisplayName
             end
             if Sidebar then
-                local TabHeight = tonumber(Library:GetSkinOption('SidebarTabHeight', 32)) or 32
+                local TabHeight = tonumber(WindowOption('SidebarTabHeight', 32)) or 32
                 TabButton.Size = UDim2.new(1, 0, 0, math.clamp(TabHeight, 20, 48))
                 TabButton:SetAttribute('LibraryTabNoBorder', true)
                 TabButton.BorderSizePixel = 0
                 TabButton:SetAttribute('NoCorner', nil)
                 local OffsetRadius = 4
-                local SkinRadius = tonumber(Library:GetSkinOption('SidebarTabCornerRadius'))
+                local SkinRadius = tonumber(WindowOption('SidebarTabCornerRadius'))
                 if SkinRadius then
                     OffsetRadius = math.clamp(SkinRadius, 0, 24)
                 else
@@ -19363,10 +19887,11 @@ function Library:CreateWindow(...)
             TabFrame.Visible = true;
             if Library.AnimationsEnabled() then
                 local Duration = Library:GetAnimationDuration(0.22)
+                local TabStyleEasing = Library:GetAnimationStyle(nil, Enum.EasingStyle.Quint)
                 TabFrame.Position = UDim2.new(0, 0, 0, 8)
                 TabFrameScale.Scale = 0.985
-                Library:Tween(TabFrame, Duration, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-                Library:Tween(TabFrameScale, Duration, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                Library:Tween(TabFrame, Duration, { Position = UDim2.new(0, 0, 0, 0) }, TabStyleEasing, Enum.EasingDirection.Out)
+                Library:Tween(TabFrameScale, Duration, { Scale = 1 }, TabStyleEasing, Enum.EasingDirection.Out)
             else
                 TabFrame.Position = UDim2.new(0, 0, 0, 0)
                 TabFrameScale.Scale = 1
@@ -20170,8 +20695,9 @@ function Library:CreateWindow(...)
         WindowScale.Scale = 0.94
         Outer.Position = UDim2.new(Base.X.Scale, Base.X.Offset, Base.Y.Scale, Base.Y.Offset + 10)
         local Duration = Library:GetAnimationDuration(0.24)
-        Library:Tween(WindowScale, Duration, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-        Library:Tween(Outer, Duration, { Position = Base }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        local ShowStyle = Library:GetAnimationStyle(nil, Enum.EasingStyle.Quint)
+        Library:Tween(WindowScale, Duration, { Scale = 1 }, ShowStyle, Enum.EasingDirection.Out)
+        Library:Tween(Outer, Duration, { Position = Base }, ShowStyle, Enum.EasingDirection.Out)
         task.delay(Duration, function()
             if WindowToggleToken == Token and Library.Toggled then
                 Outer.Position = Base
@@ -20192,8 +20718,9 @@ function Library:CreateWindow(...)
         local Base = Window.AnimBasePosition or Outer.Position
         Window.AnimBasePosition = Base
         local Duration = Library:GetAnimationDuration(0.16)
-        Library:Tween(WindowScale, Duration, { Scale = 0.95 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        Library:Tween(Outer, Duration, { Position = UDim2.new(Base.X.Scale, Base.X.Offset, Base.Y.Scale, Base.Y.Offset + 6) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        local HideStyle = Library:GetAnimationStyle(nil, Enum.EasingStyle.Quad)
+        Library:Tween(WindowScale, Duration, { Scale = 0.95 }, HideStyle, Enum.EasingDirection.In)
+        Library:Tween(Outer, Duration, { Position = UDim2.new(Base.X.Scale, Base.X.Offset, Base.Y.Scale, Base.Y.Offset + 6) }, HideStyle, Enum.EasingDirection.In)
         task.delay(Duration, function()
             if WindowToggleToken == Token and not Library.Toggled then
                 Outer.Visible = false
@@ -20644,7 +21171,7 @@ function Library:CreateWindow(...)
         return Window
     end
 
-    local SkinWindowRadius = tonumber(Library:GetSkinOption('WindowCornerRadius', nil))
+    local SkinWindowRadius = tonumber(WindowOption('WindowCornerRadius', nil))
     if SkinWindowRadius then
         Window:SetCornerRadius(SkinWindowRadius)
         Window.SkinCorner = true
