@@ -14863,7 +14863,7 @@ do
             return
         end
         local Label = Library.WatermarkText
-        local Text = tostring(Label.Text or '')
+        local TitleText = tostring(Library.WatermarkTitle or Label.Text or '')
         local Modern = Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern'
         local Info = type(Library.WatermarkInfo) == 'table' and Library.WatermarkInfo or nil
         local Structured = Modern and Info ~= nil
@@ -14893,6 +14893,7 @@ do
         end
 
         if Structured then
+            Label.Text = TitleText
             if ShowVersion then
                 VersionLabel.Text = tostring(Info.Version)
             end
@@ -14916,7 +14917,7 @@ do
             ClockSeparator.BackgroundColor3 = Library.OutlineColor
 
             local X = 24
-            local TitleWidth = Measure(Text, Label.Font, Label.TextSize)
+            local TitleWidth = Measure(TitleText, Label.Font, Label.TextSize)
             Label.Position = UDim2.new(0, X, 0, 0)
             Label.Size = UDim2.new(0, TitleWidth + 3, 1, 0)
             X = X + TitleWidth + 6
@@ -14982,8 +14983,30 @@ do
             return
         end
 
-        local X, Y = Library:GetTextBounds(Text, Label.Font, Label.TextSize)
-        local ShowIcon = Modern and Library.WatermarkIcon and Library.WatermarkIcon.Visible and Text ~= ''
+        local DisplayText = TitleText
+        if Info ~= nil then
+            Library:UpdateWatermarkClock()
+            local Parts = {}
+            if TitleText ~= '' then
+                table.insert(Parts, TitleText)
+            end
+            if type(Info.Version) == 'string' and Info.Version ~= '' then
+                table.insert(Parts, Info.Version)
+            end
+            if type(Info.User) == 'string' and Info.User ~= '' then
+                table.insert(Parts, Info.User)
+            end
+            if Info.ShowClock ~= false then
+                table.insert(Parts, tostring(TimeLabel.Text))
+            end
+            if Info.ShowDate ~= false then
+                table.insert(Parts, tostring(DateLabel.Text))
+            end
+            DisplayText = table.concat(Parts, ' | ')
+        end
+        Label.Text = DisplayText
+        local X, Y = Library:GetTextBounds(DisplayText, Label.Font, Label.TextSize)
+        local ShowIcon = Modern and Library.WatermarkIcon and Library.WatermarkIcon.Visible and DisplayText ~= ''
         local Width = X + (ShowIcon and 34 or 15)
         local Height = (Y * 1.5) + 3
         if Modern then
@@ -15000,8 +15023,18 @@ do
             Library:SetCorner(WatermarkOuter, 7)
             Library:SetCorner(WatermarkInner, 7)
             Library:SetCorner(InnerFrame, 6)
-            WatermarkStroke.Thickness = 1
-            WatermarkStroke.Color = GetRoleColor('SidebarDividerColor')
+            WatermarkStroke.Thickness = 0.5
+            WatermarkStroke.Color = Library.OutlineColor
+            Library.RegistryMap[WatermarkStroke].Properties.Color = function()
+                return Library.OutlineColor
+            end
+            local GradientEntry = Library.ThemeGradientObjects and Library.ThemeGradientObjects[WatermarkStroke]
+            if GradientEntry then
+                if GradientEntry.Gradient then
+                    pcall(function() GradientEntry.Gradient:Destroy() end)
+                end
+                Library.ThemeGradientObjects[WatermarkStroke] = nil
+            end
             WatermarkIcon.Visible = true
             InnerFrame.BackgroundTransparency = 1
             Label.Position = UDim2.new(0, 26, 0, 0)
@@ -15015,6 +15048,7 @@ do
             Library:SetCorner(InnerFrame, 0)
             WatermarkStroke.Thickness = 0.5
             WatermarkStroke.Color = Library.AccentColor
+            Library.RegistryMap[WatermarkStroke].Properties.Color = 'AccentColor'
             WatermarkIcon.Visible = false
             InnerFrame.BackgroundTransparency = 0
             Label.Position = UDim2.new(0, 5, 0, 0)
@@ -15106,6 +15140,9 @@ do
         end
         if Data == nil then
             Library.WatermarkInfo = nil
+            if Library.WatermarkTitle then
+                Library.WatermarkText.Text = Library.WatermarkTitle
+            end
             if Library.ApplyWatermarkStyle then
                 Library:ApplyWatermarkStyle()
             elseif Library.FitWatermark then
@@ -15130,10 +15167,11 @@ do
         end
         Library.WatermarkInfo = Info
         if type(Info.Title) == 'string' and Info.Title ~= '' then
-            Library.WatermarkText.Text = Info.Title
-        elseif Library.WatermarkText.Text == '' then
-            Library.WatermarkText.Text = 'Watermark'
+            Library.WatermarkTitle = Info.Title
+        elseif Library.WatermarkTitle == nil or Library.WatermarkTitle == '' then
+            Library.WatermarkTitle = Library.WatermarkText.Text ~= '' and Library.WatermarkText.Text or 'Watermark'
         end
+        Library.WatermarkText.Text = Library.WatermarkTitle
         Library:UpdateWatermarkClock()
         if Library.ApplyWatermarkStyle then
             Library:ApplyWatermarkStyle()
@@ -16614,7 +16652,8 @@ function Library:SetWatermark(Text, Info)
         return
     end
 
-    Library.WatermarkText.Text = Text;
+    Library.WatermarkTitle = tostring(Text or '')
+    Library.WatermarkText.Text = Library.WatermarkTitle;
     if type(Info) == 'table' and Library.SetWatermarkInfo then
         Library:SetWatermarkInfo(Info)
         return
