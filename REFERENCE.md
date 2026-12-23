@@ -8,7 +8,7 @@ Quick reference for every skin key, token, animation option and window chrome co
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/sickletone/relay-bro/main/Library.lua"))()
 ```
 
-Built-in skins: `"Default"` (classic Linoria) and `"Modern"` (Aurora style). Only these two skins ship with the library.
+Built-in skins: `"Default"` (classic Linoria) and `"Modern"` (clean modern style). Only these two skins ship with the library.
 
 ```lua
 Library:ApplySkin("Modern")
