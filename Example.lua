@@ -19,7 +19,7 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Library.PanelAccent = false -- Set to true to show the top accent stripe on panels, sections, modals and floating windows by default.
 -- Library:SetOutlinesEnabled(false) -- Same as setting Library.Outlines through the helper.
 -- Library:SetCustomization({ Outlines = false, PanelAccent = true, CornerRadius = 4, FontSize = 13, TextOutlines = false })
--- Corner radius: Library:SetCornerRadius(6) or SetCustomization({ CornerRadius = 6 }) changes every window, panel, groupbox, component and overlay. Library:GetCornerRadius() reads it.
+-- Corner radius: Library:SetCornerRadius(6) or SetCustomization({ CornerRadius = 6 }) changes every window, panel, groupbox, component, watermark and overlay. Library:GetCornerRadius() reads it.
 -- Every window, panel, section, modal, groupbox, tabbox and overlay widget also has SetCornerRadius(Radius) and GetCornerRadius() for one item.
 -- Every window has SetTitle, SetSize, SetPosition, SetResizable, SetDraggable, SetLocked, SetPinned, SetTransparency and SetCornerRadius.
 -- Panels, sections, mini windows and floating windows have SetTitle, SetIcon, SetIconColor, RemoveIcon, SetAccent, SetCornerRadius, SetSize, SetPosition, SetCollapsed and SetTransparency.

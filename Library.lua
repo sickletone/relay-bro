@@ -14553,15 +14553,21 @@ do
     Library:AddToRegistry(InnerFrame, {
         BackgroundColor3 = 'MainColor'
     });
-    local WatermarkIcon = Library:CreateIcon('sparkle', {
+    local WatermarkIcon = Library:Create('TextLabel', {
+        BackgroundTransparency = 1;
         Position = UDim2.new(0, 8, 0, 0.5);
         AnchorPoint = Vector2.new(0, 0.5);
-        Size = UDim2.fromOffset(11, 11);
+        Size = UDim2.fromOffset(12, 12);
+        Font = ResolveFont('GothamBold');
+        Text = '✦';
+        TextColor3 = Library.FontColor;
         TextSize = 11;
+        TextXAlignment = Enum.TextXAlignment.Center;
+        TextYAlignment = Enum.TextYAlignment.Center;
         ZIndex = 203;
         Visible = false;
         Parent = InnerFrame;
-    }, '✦');
+    });
     Library:AddToRegistry(WatermarkIcon, {
         TextColor3 = 'FontColor'
     });
@@ -14575,7 +14581,7 @@ do
         Parent = InnerFrame;
     });
     local VersionBadge = Library:Create('Frame', {
-        BackgroundColor3 = Library.BackgroundColor:Lerp(Library.FontColor, 0.18);
+        BackgroundTransparency = 1;
         BorderSizePixel = 0;
         AnchorPoint = Vector2.new(0, 0.5);
         Size = UDim2.fromOffset(40, 14);
@@ -14583,12 +14589,6 @@ do
         ZIndex = 205;
         Parent = InnerFrame;
     });
-    Library:AddToRegistry(VersionBadge, {
-        BackgroundColor3 = function()
-            return Library.BackgroundColor:Lerp(Library.FontColor, 0.26)
-        end
-    });
-    Library:SetCorner(VersionBadge, 3)
     local VersionLabel = Library:CreateLabel({
         Position = UDim2.new(0, 0, 0, 0);
         Size = UDim2.new(1, 0, 1, 0);
@@ -15103,7 +15103,6 @@ do
 
             local PrimaryMuted = Library.FontColor:Lerp(Library.BackgroundColor, 0.16)
             local Secondary = Library.FontColor:Lerp(Library.BackgroundColor, 0.38)
-            VersionBadge.BackgroundColor3 = Library.BackgroundColor:Lerp(Library.FontColor, 0.26)
             VersionLabel.TextColor3 = PrimaryMuted
             UserIcon.TextColor3 = PrimaryMuted
             UserLabel.TextColor3 = PrimaryMuted
@@ -15133,7 +15132,7 @@ do
             if ShowVersion then
                 VersionLabel.Font = ResolveFont('GothamBold')
                 VersionLabel.TextSize = 8
-                local VersionWidth = math.max(Measure(VersionLabel.Text, VersionLabel.Font, VersionLabel.TextSize) + 10, 24)
+                local VersionWidth = math.max(Measure(VersionLabel.Text, VersionLabel.Font, VersionLabel.TextSize) + 2, 8)
                 VersionBadge.Position = UDim2.new(0, X, 0.5, 0)
                 VersionBadge.Size = UDim2.fromOffset(VersionWidth, 14)
                 X = X + VersionWidth + 6
@@ -15263,10 +15262,10 @@ do
     function Library:ApplyWatermarkStyle()
         local ModernWatermark = Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern'
         local Label = Library.WatermarkText
+        Library:SetCorner(WatermarkOuter)
+        Library:SetCorner(WatermarkInner)
+        Library:SetCorner(InnerFrame)
         if ModernWatermark then
-            Library:SetCorner(WatermarkOuter, 7)
-            Library:SetCorner(WatermarkInner, 7)
-            Library:SetCorner(InnerFrame, 6)
             WatermarkStroke.Thickness = 0.5
             WatermarkStroke.Color = Library.OutlineColor
             Library.RegistryMap[WatermarkStroke].Properties.Color = function()
@@ -15280,8 +15279,11 @@ do
                 Library.ThemeGradientObjects[WatermarkStroke] = nil
             end
             WatermarkIcon.Visible = true
-            WatermarkIcon.Size = UDim2.fromOffset(11, 11)
+            WatermarkIcon.Size = UDim2.fromOffset(12, 12)
             WatermarkIcon.TextSize = 11
+            WatermarkIcon.Font = ResolveFont('GothamBold')
+            WatermarkIcon:SetAttribute('FontSizeOffset', 11 - Library.FontSize)
+            WatermarkIcon.Position = UDim2.new(0, 7, 0, 0.5)
             InnerFrame.BackgroundTransparency = 1
             Label.Position = UDim2.new(0, 26, 0, 0)
             Label.Size = UDim2.new(1, -30, 1, 0)
@@ -15289,9 +15291,6 @@ do
             Label.TextSize = 10
             Label.TextXAlignment = Enum.TextXAlignment.Left
         else
-            Library:SetCorner(WatermarkOuter, 0)
-            Library:SetCorner(WatermarkInner, 0)
-            Library:SetCorner(InnerFrame, 0)
             WatermarkStroke.Thickness = 0.5
             WatermarkStroke.Color = Library.AccentColor
             Library.RegistryMap[WatermarkStroke].Properties.Color = 'AccentColor'
