@@ -532,6 +532,169 @@ function Library:GetTabActiveColor(Sidebar)
     return Library.TabActiveColor or Library.MainColor
 end
 
+local function NormalizeIconKey(Key)
+    return tostring(Key or ''):gsub('[%s_%-]', ''):lower()
+end
+
+local function ResolveSkinColor(Value, Default)
+    if type(Value) == 'function' then
+        Value = Value()
+    end
+    if type(Value) == 'string' then
+        Value = Library[Value]
+    end
+    if typeof(Value) == 'Color3' then
+        return Value
+    end
+    return Default
+end
+
+function Library:GetSkinOption(Key, Default)
+    local Skin = Library.ActiveSkinConfig
+    if type(Skin) == 'table' and Skin[Key] ~= nil then
+        return Skin[Key]
+    end
+    if type(Library.SkinDefaults) == 'table' and Library.SkinDefaults[Key] ~= nil then
+        return Library.SkinDefaults[Key]
+    end
+    return Default
+end
+
+function Library:GetSkinIcon(MapKey, Name)
+    local Map = Library:GetSkinOption(MapKey)
+    if type(Map) ~= 'table' or Name == nil then
+        return nil, nil
+    end
+    local Entry = Map[Name]
+    if Entry == nil then
+        local Target = NormalizeIconKey(Name)
+        for Key, Value in next, Map do
+            if NormalizeIconKey(Key) == Target then
+                Entry = Value
+                break
+            end
+        end
+    end
+    if type(Entry) == 'string' then
+        return Entry, nil
+    elseif type(Entry) == 'table' then
+        return Entry[1] or Entry.Icon, Entry[2] or Entry.Fallback
+    end
+    return nil, nil
+end
+
+function Library:GetSidebarSection(Name)
+    local Sections = Library:GetSkinOption('SidebarSections')
+    if type(Sections) ~= 'table' or Name == nil then
+        return nil
+    end
+    local Target = NormalizeIconKey(Name)
+    for SectionName, Names in next, Sections do
+        if type(Names) == 'table' then
+            for _, TabName in next, Names do
+                if TabName == Name or NormalizeIconKey(TabName) == Target then
+                    return SectionName
+                end
+            end
+        end
+    end
+    return nil
+end
+
+function Library:ApplyGroupboxStyle(Groupbox)
+    if type(Groupbox) ~= 'table' then
+        return
+    end
+    local Accent = Library:GetSkinOption('GroupboxAccent', 'Top') or 'Top'
+    local Uppercase = Library:GetSkinOption('GroupboxUppercase', false) == true
+    local HeaderHeight = 20
+    if Accent == 'Header' or Accent == 'Divider' then
+        HeaderHeight = 24
+    end
+    Groupbox.HeaderHeight = HeaderHeight
+    Groupbox.GroupboxAccent = Accent
+    Groupbox.Uppercase = Uppercase
+    local Highlight = Groupbox.Highlight
+    if Highlight then
+        local Data = Library.RegistryMap[Highlight]
+        if Accent == 'Top' then
+            Highlight.Visible = true
+            Highlight.Position = UDim2.new(0, 0, 0, 0)
+            Highlight.Size = UDim2.new(1, 0, 0, 2)
+            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
+            Highlight.BackgroundColor3 = Library.AccentColor
+        elseif Accent == 'Header' then
+            Highlight.Visible = true
+            Highlight.Position = UDim2.new(0, 0, 0, 20)
+            Highlight.Size = UDim2.new(1, 0, 0, 1)
+            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
+            Highlight.BackgroundColor3 = Library.AccentColor
+        elseif Accent == 'Divider' then
+            Highlight.Visible = true
+            Highlight.Position = UDim2.new(0, 0, 0, 21)
+            Highlight.Size = UDim2.new(1, 0, 0, 1)
+            if Data then
+                Data.Properties.BackgroundColor3 = function()
+                    return Library.FontColor:Lerp(Library.BackgroundColor, 0.5)
+                end
+            end
+            Highlight.BackgroundColor3 = Library.FontColor:Lerp(Library.BackgroundColor, 0.5)
+        else
+            Highlight.Visible = false
+            if Data then Data.Properties.BackgroundColor3 = 'AccentColor' end
+            Highlight.BackgroundColor3 = Library.AccentColor
+        end
+    end
+    local Label = Groupbox.Label
+    if Label then
+        local Name = tostring(Groupbox.Name or '')
+        if Uppercase then
+            Name = Name:upper()
+        end
+        if Label.Text ~= Name then
+            Label.Text = Name
+        end
+        local Pos = Label.Position
+        local Size = Label.Size
+        if Pos.Y.Offset ~= 2 or Size.Y.Offset ~= 18 then
+            Label.Position = UDim2.new(Pos.X.Scale, Pos.X.Offset, 0, 2)
+            Label.Size = UDim2.new(Size.X.Scale, Size.X.Offset, 0, 18)
+        end
+    end
+    local Container = Groupbox.Container
+    if Container then
+        Container.Position = UDim2.new(0, 4, 0, HeaderHeight)
+        Container.Size = UDim2.new(1, -4, 1, -HeaderHeight)
+    end
+    return Groupbox
+end
+
+function Library:UpdateGroupboxSkin(Groupbox)
+    if type(Groupbox) ~= 'table' then
+        return
+    end
+    if Groupbox.Name == nil then
+        Groupbox.Name = tostring(Groupbox.Label and Groupbox.Label.Text or '')
+    else
+        Groupbox.Name = tostring(Groupbox.Name)
+    end
+    if not Groupbox.CustomIcon and Groupbox.SetIcon then
+        local Icon, Fallback = Library:GetSkinIcon('GroupboxIcons', Groupbox.Name)
+        if Icon then
+            Groupbox.SkinIcon = true
+            Groupbox:SetIcon(Icon, Fallback)
+        elseif Groupbox.SkinIcon then
+            Groupbox.SkinIcon = nil
+            Groupbox:SetIcon(nil)
+        end
+    end
+    Library:ApplyGroupboxStyle(Groupbox)
+    if Groupbox.Resize then
+        Groupbox:Resize()
+    end
+    return Groupbox
+end
+
 local function NormalizeTabLayout(Layout)
     if type(Layout) ~= 'string' then
         return nil
@@ -927,15 +1090,38 @@ function Library:ApplySkin(SkinOrName)
             end
             Library:RunStyleHooks(Window, 'Window', { Skin = Skin; Name = Name; Apply = true })
             for _, Tab in next, Window.Tabs or {} do
+                if not Tab.CustomIcon and Tab.SetIcon then
+                    local TabIcon, TabIconFallback = Library:GetSkinIcon('TabIcons', Tab.Name)
+                    if TabIcon then
+                        Tab.SkinIcon = true
+                        Tab.IconFallback = TabIconFallback
+                        Tab:SetIcon(TabIcon, TabIconFallback)
+                    elseif Tab.SkinIcon then
+                        Tab.SkinIcon = nil
+                        Tab:SetIcon(nil)
+                    end
+                end
                 Library:RunStyleHooks(Tab, 'Tab', { Skin = Skin; Name = Name; Apply = true })
                 for _, Groupbox in next, Tab.Groupboxes or {} do
+                    Library:UpdateGroupboxSkin(Groupbox)
                     Library:RunStyleHooks(Groupbox, 'Groupbox', { Skin = Skin; Name = Name; Apply = true })
                 end
                 for _, SubTab in next, Tab.SubTabs or {} do
                     for _, Groupbox in next, SubTab.Groupboxes or {} do
+                        Library:UpdateGroupboxSkin(Groupbox)
                         Library:RunStyleHooks(Groupbox, 'Groupbox', { Skin = Skin; Name = Name; Apply = true })
                     end
                 end
+            end
+            if Window.ApplyChrome then
+                Window:ApplyChrome()
+            end
+            if tonumber(Skin.WindowCornerRadius) then
+                Window:SetCornerRadius(tonumber(Skin.WindowCornerRadius))
+                Window.SkinCorner = true
+            elseif Window.SkinCorner then
+                Window.SkinCorner = false
+                Window:SetCornerRadius(nil)
             end
         end
         for _, Component in next, Library.ComponentHandles or {} do
@@ -1046,79 +1232,262 @@ Library.SkinDefaults = {
     TabPadding = 0;
     TabButtonStyle = 'Default';
     WindowTransparency = 0;
+    TopBarHeight = 25;
+    ShowTitle = true;
+    ShowMapName = true;
+    TabIndicator = true;
+    TabIndicatorSide = 'Top';
+    TabUppercase = false;
+    GroupboxUppercase = false;
+    GroupboxAccent = 'Top';
+    ActiveTabHeaderUppercase = false;
 }
 
 Library:RegisterSkin('Default', Library.SkinDefaults)
 
-Library:RegisterSkin('Aurora', {
-    FontColor = Color3.fromRGB(240, 250, 244);
-    MainColor = Color3.fromRGB(22, 28, 25);
-    BackgroundColor = Color3.fromRGB(11, 15, 13);
+local CommonTabIcons = {
+    Main = { 'home', '⌂' };
+    Combat = { 'crosshair', '◎' };
+    Ragebot = { 'target', '◉' };
+    Triggerbot = { 'mouse-pointer', '➤' };
+    Aimbot = { 'crosshair', '◎' };
+    Visuals = { 'eye', '◉' };
+    ESP = { 'eye', '◉' };
+    World = { 'globe', '◎' };
+    Misc = { 'layers', '▤' };
+    Skins = { 'palette', '◈' };
+    Spoofer = { 'ghost', '◌' };
+    Settings = { 'settings', '⚙' };
+    Configs = { 'save', '▣' };
+    Components = { 'layout-grid', '▦' };
+    ['UI Settings'] = { 'sliders-horizontal', '≡' };
+    ['Sub Tabs'] = { 'list', '☰' };
+    Players = { 'users', '◍' };
+    Player = { 'user', '◍' };
+    Movement = { 'move', '✥' };
+    Render = { 'monitor', '▣' };
+    Lighting = { 'sun', '☀' };
+    Exploits = { 'terminal', '>_' };
+    Waypoints = { 'map-pin', '⌖' };
+    Keybinds = { 'keyboard', '⌨' };
+    Themes = { 'palette', '◈' };
+    Other = { 'box', '▣' };
+    Teleport = { 'map-pin', '⌖' };
+    Fun = { 'sparkles', '✦' };
+    General = { 'settings', '⚙' };
+}
+
+local CommonGroupboxIcons = {
+    Groupbox = { 'box', '▣' };
+    ['Groupbox #2'] = { 'box', '▣' };
+    ['Groupbox #3'] = { 'box', '▣' };
+    Dropdowns = { 'list', '≡' };
+    Components = { 'layout-grid', '▦' };
+    ['More components'] = { 'boxes', '▦' };
+    Menu = { 'menu', '☰' };
+    Controller = { 'gamepad-2', '⊕' };
+    Load = { 'download', '⇩' };
+    Mobile = { 'smartphone', '▯' };
+    Aimbot = { 'crosshair', '◎' };
+    Ragebot = { 'target', '◉' };
+    Triggerbot = { 'mouse-pointer', '➤' };
+    Visuals = { 'eye', '◉' };
+    ['Visuals options'] = { 'eye', '◉' };
+    Combat = { 'crosshair', '◎' };
+    Misc = { 'layers', '▤' };
+    World = { 'globe', '◎' };
+    Players = { 'users', '◍' };
+    Movement = { 'move', '✥' };
+    Lighting = { 'sun', '☀' };
+    Render = { 'monitor', '▣' };
+    Exploits = { 'terminal', '>_' };
+    Waypoints = { 'map-pin', '⌖' };
+    Configs = { 'save', '▣' };
+    Settings = { 'settings', '⚙' };
+    Keybinds = { 'keyboard', '⌨' };
+    Themes = { 'palette', '◈' };
+    Spoofer = { 'ghost', '◌' };
+    Skins = { 'palette', '◈' };
+    ['UI Settings'] = { 'sliders-horizontal', '≡' };
+    ['Sub Tabs'] = { 'list', '☰' };
+    General = { 'settings', '⚙' };
+}
+
+Library:RegisterSkin('Linoria', {
+    Font = 'GothamBold';
+    FontColor = Color3.fromRGB(245, 247, 246);
+    MainColor = Color3.fromRGB(24, 29, 27);
+    BackgroundColor = Color3.fromRGB(12, 15, 14);
     AccentColor = Color3.fromRGB(74, 222, 128);
-    OutlineColor = Color3.fromRGB(40, 52, 45);
+    OutlineColor = Color3.fromRGB(34, 42, 38);
     RiskColor = Color3.fromRGB(255, 96, 96);
-    WindowColor = Color3.fromRGB(15, 20, 17);
-    TabBarColor = Color3.fromRGB(11, 15, 13);
-    GroupboxColor = Color3.fromRGB(20, 27, 23);
-    PanelColor = Color3.fromRGB(13, 18, 15);
-    TabButtonColor = Color3.fromRGB(11, 15, 13);
-    TabHoverColor = Color3.fromRGB(30, 43, 36);
-    SidebarActiveColor = Color3.fromRGB(28, 64, 43);
+    WindowColor = Color3.fromRGB(15, 19, 17);
+    TabBarColor = Color3.fromRGB(12, 15, 14);
+    GroupboxColor = Color3.fromRGB(20, 25, 23);
+    PanelColor = Color3.fromRGB(15, 19, 17);
+    TabButtonColor = Color3.fromRGB(12, 15, 14);
+    TabHoverColor = Color3.fromRGB(24, 34, 29);
+    SidebarActiveColor = Color3.fromRGB(38, 78, 57);
     FontSize = 14;
     CornerRadius = 8;
+    WindowCornerRadius = 10;
     Outlines = false;
     PanelAccent = false;
     TabLayout = 'LeftSidebar';
-    TabSidebarWidth = 140;
-    TabButtonStyle = 'Pill';
+    TabSidebarWidth = 128;
     TabPadding = 6;
+    TabButtonStyle = 'Pill';
+    TabIndicator = true;
+    SidebarTabCornerRadius = 8;
+    TopBarHeight = 36;
+    ShowTitle = true;
+    ShowMapName = true;
+    GroupboxUppercase = false;
+    GroupboxAccent = 'Top';
+})
+
+Library:RegisterSkin('Aurora', {
+    Font = 'GothamMedium';
+    FontColor = Color3.fromRGB(235, 241, 250);
+    MainColor = Color3.fromRGB(21, 28, 40);
+    BackgroundColor = Color3.fromRGB(10, 13, 19);
+    AccentColor = Color3.fromRGB(79, 140, 255);
+    OutlineColor = Color3.fromRGB(34, 43, 60);
+    RiskColor = Color3.fromRGB(255, 96, 110);
+    WindowColor = Color3.fromRGB(11, 15, 22);
+    TabBarColor = Color3.fromRGB(11, 15, 22);
+    GroupboxColor = Color3.fromRGB(17, 22, 31);
+    PanelColor = Color3.fromRGB(11, 15, 22);
+    TabButtonColor = Color3.fromRGB(11, 15, 22);
+    TabHoverColor = Color3.fromRGB(22, 30, 45);
+    SidebarActiveColor = Color3.fromRGB(25, 36, 54);
+    FontSize = 13;
+    CornerRadius = 8;
+    WindowCornerRadius = 10;
+    Outlines = false;
+    PanelAccent = false;
+    TabLayout = 'LeftSidebar';
+    TabSidebarWidth = 148;
+    TabPadding = 4;
+    TabButtonStyle = 'Pill';
+    TabIndicator = false;
+    SidebarTabCornerRadius = 6;
+    TopBarHeight = 44;
+    ShowTitle = false;
+    ShowMapName = false;
+    BrandPosition = 'TopLeft';
+    BrandText = 'AURORA';
+    BrandIcon = 'star';
+    BrandFallback = '✦';
+    BrandColor = Color3.fromRGB(240, 245, 252);
+    BrandIconColor = Color3.fromRGB(240, 245, 252);
+    ActiveTabHeader = 'TopBar';
+    ActiveTabHeaderUppercase = true;
+    SearchPosition = 'TopBar';
+    SearchPlaceholder = 'Search';
+    SidebarSections = {
+        MAIN = { 'Combat', 'Visuals', 'World', 'Main' };
+        UTILITY = { 'Misc', 'Skins', 'Spoofer', 'Components', 'UI Settings', 'Sub Tabs' };
+        SYSTEM = { 'Settings', 'Configs' };
+    };
+    TabIcons = CommonTabIcons;
+    GroupboxIcons = CommonGroupboxIcons;
+    TabTextActiveColor = Color3.fromRGB(240, 245, 255);
+    TabTextInactiveColor = Color3.fromRGB(125, 139, 160);
+    TabIconActiveColor = Color3.fromRGB(235, 241, 255);
+    TabIconInactiveColor = Color3.fromRGB(105, 120, 142);
+    TabUppercase = false;
+    GroupboxUppercase = true;
+    GroupboxAccent = 'Divider';
 })
 
 Library:RegisterSkin('Lured', {
-    FontColor = Color3.fromRGB(244, 240, 255);
-    MainColor = Color3.fromRGB(24, 20, 34);
-    BackgroundColor = Color3.fromRGB(12, 10, 18);
+    Font = 'GothamMedium';
+    FontColor = Color3.fromRGB(240, 236, 250);
+    MainColor = Color3.fromRGB(26, 22, 38);
+    BackgroundColor = Color3.fromRGB(10, 8, 16);
     AccentColor = Color3.fromRGB(167, 139, 250);
-    OutlineColor = Color3.fromRGB(46, 38, 66);
+    OutlineColor = Color3.fromRGB(44, 36, 64);
     RiskColor = Color3.fromRGB(255, 92, 122);
-    WindowColor = Color3.fromRGB(16, 13, 24);
-    TabBarColor = Color3.fromRGB(12, 10, 18);
-    GroupboxColor = Color3.fromRGB(22, 18, 32);
-    PanelColor = Color3.fromRGB(15, 12, 22);
-    TabButtonColor = Color3.fromRGB(12, 10, 18);
-    TabHoverColor = Color3.fromRGB(36, 29, 52);
-    SidebarActiveColor = Color3.fromRGB(48, 37, 78);
-    FontSize = 14;
+    WindowColor = Color3.fromRGB(13, 10, 20);
+    TabBarColor = Color3.fromRGB(13, 10, 20);
+    GroupboxColor = Color3.fromRGB(20, 17, 30);
+    PanelColor = Color3.fromRGB(13, 10, 20);
+    TabButtonColor = Color3.fromRGB(13, 10, 20);
+    TabHoverColor = Color3.fromRGB(34, 28, 52);
+    SidebarActiveColor = Color3.fromRGB(44, 35, 70);
+    FontSize = 13;
     CornerRadius = 10;
+    WindowCornerRadius = 12;
     Outlines = false;
     PanelAccent = false;
     TabLayout = 'LeftSidebar';
-    TabSidebarWidth = 132;
-    TabButtonStyle = 'Pill';
+    TabSidebarWidth = 150;
     TabPadding = 6;
+    TabButtonStyle = 'Pill';
+    TabIndicator = false;
+    SidebarTabCornerRadius = 8;
+    TopBarHeight = 0;
+    ShowTitle = false;
+    ShowMapName = false;
+    BrandPosition = 'Sidebar';
+    BrandText = 'Lured.lua';
+    BrandIcon = 'zap';
+    BrandFallback = '⚡';
+    BrandColor = Color3.fromRGB(248, 245, 255);
+    BrandIconColor = Color3.fromRGB(167, 139, 250);
+    SearchPosition = 'Sidebar';
+    SearchPlaceholder = 'Search...';
+    ActiveTabHeader = 'Content';
+    ActiveTabHeaderUppercase = false;
+    TabIcons = CommonTabIcons;
+    TabTextActiveColor = Color3.fromRGB(246, 243, 255);
+    TabTextInactiveColor = Color3.fromRGB(148, 140, 170);
+    TabIconActiveColor = Color3.fromRGB(238, 232, 255);
+    TabIconInactiveColor = Color3.fromRGB(126, 118, 148);
+    TabUppercase = false;
+    GroupboxUppercase = false;
+    GroupboxAccent = 'Divider';
 })
 
 Library:RegisterSkin('Serotonin', {
-    FontColor = Color3.fromRGB(238, 246, 244);
-    MainColor = Color3.fromRGB(20, 26, 26);
-    BackgroundColor = Color3.fromRGB(13, 17, 17);
+    Font = 'GothamMedium';
+    FontColor = Color3.fromRGB(232, 240, 238);
+    MainColor = Color3.fromRGB(38, 45, 44);
+    BackgroundColor = Color3.fromRGB(22, 27, 26);
     AccentColor = Color3.fromRGB(45, 212, 191);
-    OutlineColor = Color3.fromRGB(42, 54, 53);
+    OutlineColor = Color3.fromRGB(64, 78, 76);
     RiskColor = Color3.fromRGB(255, 92, 92);
-    WindowColor = Color3.fromRGB(16, 21, 21);
-    TabBarColor = Color3.fromRGB(13, 17, 17);
-    GroupboxColor = Color3.fromRGB(19, 25, 25);
-    PanelColor = Color3.fromRGB(13, 17, 17);
-    TabButtonColor = Color3.fromRGB(13, 17, 17);
-    TabHoverColor = Color3.fromRGB(28, 40, 39);
-    SidebarActiveColor = Color3.fromRGB(22, 60, 55);
-    FontSize = 13;
+    WindowColor = Color3.fromRGB(26, 31, 30);
+    TabBarColor = Color3.fromRGB(22, 27, 26);
+    GroupboxColor = Color3.fromRGB(31, 37, 36);
+    PanelColor = Color3.fromRGB(24, 29, 28);
+    TabButtonColor = Color3.fromRGB(26, 31, 30);
+    TabHoverColor = Color3.fromRGB(36, 44, 43);
+    SidebarActiveColor = Color3.fromRGB(32, 82, 76);
+    FontSize = 12;
     CornerRadius = 2;
-    Outlines = false;
+    WindowCornerRadius = 2;
+    Outlines = true;
     PanelAccent = false;
     TabLayout = 'Left';
-    TabButtonStyle = 'Flat';
-    TabPadding = 6;
+    TabSidebarWidth = 110;
+    TabPadding = 4;
+    TabButtonStyle = 'Default';
+    TabIndicator = true;
+    TabIndicatorSide = 'Bottom';
+    TopBarHeight = 28;
+    ShowTitle = false;
+    ShowMapName = false;
+    BrandPosition = 'TopLeft';
+    BrandText = 'Serotonin';
+    BrandIcon = 'leaf';
+    BrandFallback = '❧';
+    BrandColor = Color3.fromRGB(240, 247, 245);
+    BrandIconColor = Color3.fromRGB(45, 212, 191);
+    TabUppercase = false;
+    GroupboxUppercase = false;
+    GroupboxAccent = 'Header';
 })
 
 function Library:CreateCustomGui(Config)
@@ -2114,11 +2483,14 @@ function Library:SetupGroupboxIcon(Groupbox, BoxOuter, BoxInner, GroupboxLabel, 
     Groupbox.Frame = Groupbox.Frame or BoxOuter
     Groupbox.Label = Groupbox.Label or GroupboxLabel
     Groupbox.Name = Groupbox.Name or Info.Name
+    Groupbox.CustomIcon = Info.Icon ~= nil and Info.Icon ~= false and Info.Icon ~= ''
     if not Groupbox.SetTitle then
         function Groupbox:SetTitle(Title)
             self.Name = tostring(Title or '')
-            if GroupboxLabel then
-                GroupboxLabel.Text = self.Name
+            if Library.UpdateGroupboxSkin then
+                Library:UpdateGroupboxSkin(self)
+            elseif GroupboxLabel then
+                GroupboxLabel.Text = self.Uppercase and self.Name:upper() or self.Name
             end
             return self
         end
@@ -15193,6 +15565,7 @@ function Library:CreateWindow(...)
         AnchorPoint = Vector2.new(1, 0),
         Position = UDim2.new(1, -7, 0, 0),
         Size = UDim2.new(0, 0, 0, 25),
+        AutomaticSize = Enum.AutomaticSize.X,
         Text = 'Loading...',
         TextColor3 = Library.AccentColor,
         TextXAlignment = Enum.TextXAlignment.Right,
@@ -15311,6 +15684,272 @@ function Library:CreateWindow(...)
     });
     Outer.ClipsDescendants = true;
 
+    local Chrome = {
+        Sections = {};
+        SectionLabels = {};
+        SidebarHeaderHeight = 0;
+        ContentOffset = 0;
+    }
+    local TopBarHeight = 25
+    local UpdatingSearch = false
+    local ApplyTabFilter
+
+    local function SetDynamicColor(Object, Property, Getter)
+        local Data = Library.RegistryMap[Object]
+        if Data then
+            Data.Properties[Property] = Getter
+        end
+        Object[Property] = Getter()
+    end
+
+    local function CreateChromeIcon(Parent, Fallback, SizeValue)
+        return Library:CreateIcon('', {
+            Name = 'Icon';
+            BackgroundTransparency = 1;
+            AnchorPoint = Vector2.new(0, 0.5);
+            Position = UDim2.new(0, 0, 0.5, 0);
+            Size = UDim2.fromOffset(SizeValue, SizeValue);
+            TextSize = SizeValue;
+            Visible = false;
+            ZIndex = 6;
+            Parent = Parent;
+        }, Fallback)
+    end
+
+    local TopBrand = Library:Create('Frame', {
+        Name = 'Brand';
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 14, 0, 0);
+        Size = UDim2.new(0, 220, 0, 25);
+        Visible = false;
+        ZIndex = 4;
+        Parent = Inner;
+    });
+    local TopBrandIcon = CreateChromeIcon(TopBrand, '✦', 16);
+    local TopBrandLabel = Library:CreateLabel({
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 24, 0, 0);
+        Size = UDim2.new(1, -24, 1, 0);
+        Text = '';
+        TextSize = Library.FontSize + 1;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ZIndex = 5;
+        Parent = TopBrand;
+    });
+
+    local SidebarHeader = Library:Create('Frame', {
+        Name = 'SidebarHeader';
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 0, 0, 0);
+        Size = UDim2.new(1, 0, 0, 0);
+        Visible = false;
+        ZIndex = 6;
+        Parent = TabBarOuter;
+    });
+    local SidebarBrand = Library:Create('Frame', {
+        Name = 'Brand';
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 12, 0, 0);
+        Size = UDim2.new(1, -24, 0, 38);
+        Visible = false;
+        ZIndex = 6;
+        Parent = SidebarHeader;
+    });
+    local SidebarBrandIcon = CreateChromeIcon(SidebarBrand, '⚡', 16);
+    local SidebarBrandLabel = Library:CreateLabel({
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 24, 0, 0);
+        Size = UDim2.new(1, -24, 1, 0);
+        Text = '';
+        TextSize = Library.FontSize + 1;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ZIndex = 6;
+        Parent = SidebarBrand;
+    });
+    local SidebarSearchBox = Library:Create('Frame', {
+        Name = 'SidebarSearch';
+        BackgroundColor3 = Library.MainColor;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 10, 0, 5);
+        Size = UDim2.new(1, -20, 0, 28);
+        Visible = false;
+        ZIndex = 6;
+        Parent = SidebarHeader;
+    });
+    Library:AddToRegistry(SidebarSearchBox, { BackgroundColor3 = 'MainColor' });
+    Library:SetCorner(SidebarSearchBox, UDim.new(0, 6));
+    local SidebarSearchIcon = Library:CreateIcon('search', {
+        Name = 'SearchIcon';
+        BackgroundTransparency = 1;
+        AnchorPoint = Vector2.new(0, 0.5);
+        Position = UDim2.new(0, 10, 0.5, 0);
+        Size = UDim2.fromOffset(13, 13);
+        TextSize = 13;
+        ZIndex = 7;
+        Parent = SidebarSearchBox;
+    }, '⌕');
+    local SidebarSearchInput = Library:Create('TextBox', {
+        Name = 'SearchInput';
+        BackgroundTransparency = 1;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 28, 0, 0);
+        Size = UDim2.new(1, -36, 1, 0);
+        Text = '';
+        PlaceholderText = 'Search...';
+        PlaceholderColor3 = Library.FontColor:Lerp(Library.BackgroundColor, 0.4);
+        TextColor3 = Library.FontColor;
+        TextSize = Library.FontSize - 1;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ClearTextOnFocus = false;
+        ZIndex = 7;
+        Parent = SidebarSearchBox;
+    });
+    Library:AddToRegistry(SidebarSearchInput, {
+        TextColor3 = 'FontColor';
+        PlaceholderColor3 = function()
+            return Library.FontColor:Lerp(Library.BackgroundColor, 0.4)
+        end;
+    });
+
+    local TopSearchBox = Library:Create('Frame', {
+        Name = 'TopSearch';
+        BackgroundColor3 = Library.MainColor;
+        BorderSizePixel = 0;
+        AnchorPoint = Vector2.new(1, 0.5);
+        Position = UDim2.new(1, -14, 0, 22);
+        Size = UDim2.new(0, 150, 0, 24);
+        Visible = false;
+        ZIndex = 4;
+        Parent = Inner;
+    });
+    Library:AddToRegistry(TopSearchBox, { BackgroundColor3 = 'MainColor' });
+    Library:SetCorner(TopSearchBox, UDim.new(0, 7));
+    local TopSearchIcon = Library:CreateIcon('search', {
+        Name = 'SearchIcon';
+        BackgroundTransparency = 1;
+        AnchorPoint = Vector2.new(0, 0.5);
+        Position = UDim2.new(0, 8, 0.5, 0);
+        Size = UDim2.fromOffset(12, 12);
+        TextSize = 12;
+        ZIndex = 7;
+        Parent = TopSearchBox;
+    }, '⌕');
+    local TopSearchInput = Library:Create('TextBox', {
+        Name = 'SearchInput';
+        BackgroundTransparency = 1;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 24, 0, 0);
+        Size = UDim2.new(1, -30, 1, 0);
+        Text = '';
+        PlaceholderText = 'Search';
+        PlaceholderColor3 = Library.FontColor:Lerp(Library.BackgroundColor, 0.4);
+        TextColor3 = Library.FontColor;
+        TextSize = Library.FontSize - 1;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        ClearTextOnFocus = false;
+        ZIndex = 7;
+        Parent = TopSearchBox;
+    });
+    Library:AddToRegistry(TopSearchInput, {
+        TextColor3 = 'FontColor';
+        PlaceholderColor3 = function()
+            return Library.FontColor:Lerp(Library.BackgroundColor, 0.4)
+        end;
+    });
+
+    local TopTabHeader = Library:Create('Frame', {
+        Name = 'ActiveTabHeader';
+        BackgroundTransparency = 1;
+        AnchorPoint = Vector2.new(0.5, 0);
+        Position = UDim2.new(0.5, 0, 0, 0);
+        Size = UDim2.new(0, 120, 0, 25);
+        Visible = false;
+        ZIndex = 4;
+        Parent = Inner;
+    });
+    local TopTabHeaderIcon = CreateChromeIcon(TopTabHeader, '◎', 14);
+    local TopTabHeaderLabel = Library:CreateLabel({
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 22, 0, 0);
+        Size = UDim2.new(1, -22, 1, 0);
+        Text = '';
+        TextSize = Library.FontSize + 1;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        ZIndex = 5;
+        Parent = TopTabHeader;
+    });
+
+    local ContentHeader = Library:Create('Frame', {
+        Name = 'ActiveTabHeader';
+        BackgroundColor3 = Library.MainColor;
+        BorderSizePixel = 0;
+        Position = UDim2.new(0, 8, 0, 6);
+        Size = UDim2.new(0, 110, 0, 26);
+        Visible = false;
+        ZIndex = 5;
+        Parent = MainSectionInner;
+    });
+    Library:AddToRegistry(ContentHeader, { BackgroundColor3 = 'MainColor' });
+    Library:SetCorner(ContentHeader, UDim.new(0, 7));
+    local ContentHeaderIcon = CreateChromeIcon(ContentHeader, '◎', 14);
+    local ContentHeaderLabel = Library:CreateLabel({
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, 28, 0, 0);
+        Size = UDim2.new(1, -34, 1, 0);
+        Text = '';
+        TextSize = Library.FontSize;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        ZIndex = 6;
+        Parent = ContentHeader;
+    });
+    SetDynamicColor(SidebarSearchIcon, 'TextColor3', function()
+        return Color3.fromRGB(126, 134, 148)
+    end)
+    SetDynamicColor(TopSearchIcon, 'TextColor3', function()
+        return Color3.fromRGB(126, 134, 148)
+    end)
+
+    Chrome.TopBrand = TopBrand;
+    Chrome.TopBrandIcon = TopBrandIcon;
+    Chrome.TopBrandLabel = TopBrandLabel;
+    Chrome.SidebarHeader = SidebarHeader;
+    Chrome.SidebarBrand = SidebarBrand;
+    Chrome.SidebarBrandIcon = SidebarBrandIcon;
+    Chrome.SidebarBrandLabel = SidebarBrandLabel;
+    Chrome.SidebarSearch = SidebarSearchBox;
+    Chrome.SidebarSearchInput = SidebarSearchInput;
+    Chrome.TopSearch = TopSearchBox;
+    Chrome.TopSearchInput = TopSearchInput;
+    Chrome.TopTabHeader = TopTabHeader;
+    Chrome.TopTabHeaderIcon = TopTabHeaderIcon;
+    Chrome.TopTabHeaderLabel = TopTabHeaderLabel;
+    Chrome.ContentHeader = ContentHeader;
+    Chrome.ContentHeaderIcon = ContentHeaderIcon;
+    Chrome.ContentHeaderLabel = ContentHeaderLabel;
+
+    local function HandleSearchChanged(Source)
+        if UpdatingSearch or not ApplyTabFilter then
+            return
+        end
+        UpdatingSearch = true
+        local Text = tostring(Source.Text or '')
+        for _, Box in next, { SidebarSearchInput, TopSearchInput } do
+            if Box ~= Source and Box.Text ~= Text then
+                Box.Text = Text
+            end
+        end
+        UpdatingSearch = false
+        ApplyTabFilter(Text)
+    end
+    SidebarSearchInput:GetPropertyChangedSignal('Text'):Connect(function()
+        HandleSearchChanged(SidebarSearchInput)
+    end)
+    TopSearchInput:GetPropertyChangedSignal('Text'):Connect(function()
+        HandleSearchChanged(TopSearchInput)
+    end)
+
     Window.TabBar = TabBarOuter
     Window.TabBarInner = TabBarInner
     Window.TabArea = TabArea
@@ -15318,10 +15957,14 @@ function Library:CreateWindow(...)
     Window.TabContainer = TabContainer
     Window.MainSection = MainSectionOuter
     Window.MainSectionInner = MainSectionInner
+    Window.Chrome = Chrome
     Window.TabLayout = TabLayout
     Window.TabSidebarWidth = TabSidebarWidth
     Window.TabButtonStyle = TabButtonStyle
     Window.TabPadding = TabPadding
+    Window.SectionMap = {}
+    Window.TabOrderCount = 0
+    Window.TabFilter = ''
 
     local UpdatingTabLayout = false
     local OverflowQueued = false
@@ -15362,17 +16005,110 @@ function Library:CreateWindow(...)
         end
     end
 
+    local function CreateSectionEntry(SectionName)
+        local SectionFrame = Library:Create('Frame', {
+            Name = 'Section_' .. tostring(SectionName);
+            BackgroundTransparency = 1;
+            Size = UDim2.new(1, 0, 0, 20);
+            Visible = false;
+            ZIndex = 1;
+            Parent = TabArea;
+        })
+        local SectionLabel = Library:CreateLabel({
+            BackgroundTransparency = 1;
+            Position = UDim2.new(0, 10, 0, 4);
+            Size = UDim2.new(1, -10, 0, 14);
+            Text = tostring(SectionName):upper();
+            TextSize = math.max(Library.FontSize - 3, 9);
+            TextXAlignment = Enum.TextXAlignment.Left;
+            ZIndex = 2;
+            Parent = SectionFrame;
+        })
+        local SectionData = Library.RegistryMap[SectionLabel]
+        if SectionData then
+            SectionData.Properties.TextColor3 = function()
+                return Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
+            end
+        end
+        SectionLabel.TextColor3 = Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
+        local Entry = { Name = SectionName; Frame = SectionFrame; Label = SectionLabel; Tabs = {} }
+        Window.SectionMap[SectionName] = Entry
+        table.insert(Chrome.SectionLabels, Entry)
+        return Entry
+    end
+
+    local function RefreshSidebarSections()
+        local Sidebar = IsSidebarLayout()
+        local HasSections = Sidebar and type(Library:GetSkinOption('SidebarSections')) == 'table'
+        local Ordered = {}
+        for _, T in next, Window.Tabs do
+            table.insert(Ordered, T)
+        end
+        table.sort(Ordered, function(A, B)
+            local OA = A.CustomOrder or A.OrderIndex or 0
+            local OB = B.CustomOrder or B.OrderIndex or 0
+            if OA == OB then
+                return (A.OrderIndex or 0) < (B.OrderIndex or 0)
+            end
+            return OA < OB
+        end)
+        local VisibleSections = {}
+        for _, Entry in next, Chrome.SectionLabels do
+            Entry.Tabs = {}
+        end
+        local Order = 0
+        for _, T in next, Ordered do
+            local Section = HasSections and Library:GetSidebarSection(T.Name) or nil
+            if Section then
+                local Entry = Window.SectionMap[Section]
+                if not Entry then
+                    Entry = CreateSectionEntry(Section)
+                end
+                if not VisibleSections[Section] then
+                    VisibleSections[Section] = Entry
+                    Order = Order + 1
+                    Entry.Frame.LayoutOrder = Order
+                end
+                table.insert(Entry.Tabs, T)
+                T.Section = Section
+            elseif T.Section then
+                T.Section = nil
+            end
+            Order = Order + 1
+            if T.Button then
+                T.Button.LayoutOrder = Order
+            end
+        end
+        for _, Entry in next, Chrome.SectionLabels do
+            local AnyVisible = false
+            if HasSections and VisibleSections[Entry.Name] == Entry then
+                for _, T in next, Entry.Tabs do
+                    if T.Button and T.Button.Visible ~= false then
+                        AnyVisible = true
+                        break
+                    end
+                end
+            end
+            if Entry.Frame.Visible ~= AnyVisible then
+                Entry.Frame.Visible = AnyVisible
+            end
+        end
+    end
+
     local function ApplySidebarGeometry()
+        local T = TopBarHeight or 25
+        local TopStart = T > 0 and T + 4 or 4
+        local Edge = TopStart + 8
         if TabLayout == 'LeftSidebar' then
-            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, 29))
-            SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, -37))
-            SetFramePosition(MainSectionOuter, UDim2.new(0, 8 + TabSidebarWidth + 4, 0, 29))
-            SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + 20), 1, -37))
+            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, TopStart))
+            SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, -Edge))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8 + TabSidebarWidth + 4, 0, TopStart))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + 20), 1, -Edge))
         elseif TabLayout == 'RightSidebar' then
-            SetFramePosition(TabBarOuter, UDim2.new(1, -(8 + TabSidebarWidth), 0, 29))
-            SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, -37))
-            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, 29))
-            SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + 20), 1, -37))
+            SetFramePosition(TabBarOuter, UDim2.new(1, -(8 + TabSidebarWidth), 0, TopStart))
+            SetFrameSize(TabBarOuter, UDim2.new(0, TabSidebarWidth, 1, -Edge))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, TopStart))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -(TabSidebarWidth + 20), 1, -Edge))
         end
     end
 
@@ -15454,19 +16190,30 @@ function Library:CreateWindow(...)
 
     local function ApplyTabLayout()
         local Sidebar = IsSidebarLayout()
+        local T = TopBarHeight or 25
+        local TopStart = T > 0 and T + 4 or 4
+        local TopBarTop = T > 0 and T or 4
         UpdatingTabLayout = true
+        local HeaderHeight = Sidebar and (Chrome.SidebarHeaderHeight or 0) or 0
+        SidebarHeader.Visible = HeaderHeight > 0
+        if TabBarInner.Position.Y.Offset ~= HeaderHeight or TabBarInner.Position.X.Offset ~= 0 then
+            TabBarInner.Position = UDim2.new(0, 0, 0, HeaderHeight)
+        end
+        if TabBarInner.Size.Y.Offset ~= -HeaderHeight then
+            TabBarInner.Size = UDim2.new(1, 0, 1, -HeaderHeight)
+        end
         if Sidebar then
             ApplySidebarGeometry()
         elseif IsBelowLayout() then
             SetFramePosition(TabBarOuter, UDim2.new(0, 8, 1, -37))
             SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
-            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, 29))
-            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -70))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, TopStart))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -(TopStart + 41)))
         else
-            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, 25))
+            SetFramePosition(TabBarOuter, UDim2.new(0, 8, 0, TopBarTop))
             SetFrameSize(TabBarOuter, UDim2.new(1, -16, 0, 29))
-            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, 58))
-            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -66))
+            SetFramePosition(MainSectionOuter, UDim2.new(0, 8, 0, TopBarTop + 33))
+            SetFrameSize(MainSectionOuter, UDim2.new(1, -16, 1, -(TopBarTop + 41)))
         end
 
         if Sidebar then
@@ -15490,8 +16237,231 @@ function Library:CreateWindow(...)
                 Tab.ResizeButton()
             end
         end
+        RefreshSidebarSections()
         UpdatingTabLayout = false
         ApplyTabOverflow()
+    end
+
+    local function FindActiveTab()
+        for _, Tab in next, Window.Tabs do
+            if Tab.Active then
+                return Tab
+            end
+        end
+        return nil
+    end
+
+    local function UpdateActiveTabHeader(Tab)
+        local Mode = Library:GetSkinOption('ActiveTabHeader')
+        local ShowTop = Mode == 'TopBar' and TopBarHeight > 0
+        local ShowContent = Mode == 'Content'
+        if not ShowTop and not ShowContent then
+            TopTabHeader.Visible = false
+            ContentHeader.Visible = false
+            return
+        end
+        Tab = Tab or Window.ActiveTab or FindActiveTab()
+        if not Tab then
+            TopTabHeader.Visible = false
+            ContentHeader.Visible = false
+            return
+        end
+        TopTabHeader.Visible = ShowTop
+        ContentHeader.Visible = ShowContent
+        local Name = Tab.Name
+        local Uppercase = Library:GetSkinOption('ActiveTabHeaderUppercase', false) == true
+        local Display = Uppercase and Name:upper() or Name
+        local IconName = nil
+        local IconFallback = nil
+        if Tab then
+            IconName = Tab.Icon
+            if not IconName or IconName == '' then
+                IconName, IconFallback = Library:GetSkinIcon('TabIcons', Tab.Name)
+            else
+                local _, SkinFallback = Library:GetSkinIcon('TabIcons', Tab.Name)
+                IconFallback = Tab.IconFallback or SkinFallback
+            end
+        end
+        local HasIcon = type(IconName) == 'string' and IconName ~= ''
+        local FontSize = Library.FontSize + 1
+        local TextWidth = Library:GetTextBounds(Display, Library.Font, FontSize)
+        if ShowTop then
+            local Width = math.ceil(TextWidth + (HasIcon and 24 or 0) + 14)
+            TopTabHeader.Size = UDim2.new(0, Width, 0, TopBarHeight)
+            TopTabHeaderIcon.Visible = HasIcon
+            if HasIcon then
+                TopTabHeaderIcon.Position = UDim2.new(0, 2, 0.5, 0)
+                Library:SetIcon(TopTabHeaderIcon, IconName, IconFallback or '•')
+            end
+            TopTabHeaderLabel.Text = Display
+            TopTabHeaderLabel.Position = UDim2.new(0, HasIcon and 22 or 0, 0, 0)
+            TopTabHeaderLabel.Size = UDim2.new(1, HasIcon and -22 or 0, 1, 0)
+            TopTabHeaderLabel.TextXAlignment = HasIcon and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
+        end
+        if ShowContent then
+            local Width = math.ceil(TextWidth + (HasIcon and 26 or 0) + 20)
+            ContentHeader.Size = UDim2.new(0, Width, 0, 26)
+            ContentHeaderIcon.Visible = HasIcon
+            if HasIcon then
+                ContentHeaderIcon.Position = UDim2.new(0, 9, 0.5, 0)
+                Library:SetIcon(ContentHeaderIcon, IconName, IconFallback or '•')
+            end
+            ContentHeaderLabel.Text = Display
+            ContentHeaderLabel.Position = UDim2.new(0, HasIcon and 28 or 9, 0, 0)
+            ContentHeaderLabel.Size = UDim2.new(1, HasIcon and -34 or -18, 1, 0)
+            ContentHeaderLabel.TextXAlignment = Enum.TextXAlignment.Left
+        end
+    end
+
+    local function ApplyChrome()
+        local T = tonumber(Library:GetSkinOption('TopBarHeight', 25))
+        if not T then
+            T = 25
+        end
+        if T < 0 then
+            T = 0
+        end
+        TopBarHeight = T
+        Window.TopBarHeight = T
+        local ShowTitleOpt = Library:GetSkinOption('ShowTitle', true) ~= false
+        local ShowMapOpt = Library:GetSkinOption('ShowMapName', true) ~= false
+        WindowLabel.Visible = ShowTitleOpt
+        MapNameLabel.Visible = ShowMapOpt
+        local TitleHeight = T > 0 and T or 25
+        WindowLabel.Position = UDim2.new(0, 0, 0, 0)
+        WindowLabel.Size = UDim2.new(1, 0, 0, TitleHeight)
+        MapNameLabel.Position = UDim2.new(1, -7, 0, 0)
+        MapNameLabel.Size = UDim2.new(0, 0, 0, TitleHeight)
+
+        local BrandText = Library:GetSkinOption('BrandText')
+        local BrandIcon = Library:GetSkinOption('BrandIcon')
+        local BrandPosition = Library:GetSkinOption('BrandPosition') or 'TopLeft'
+        local BrandFallback = Library:GetSkinOption('BrandFallback') or '✦'
+        local HasBrand = (type(BrandText) == 'string' and BrandText ~= '') or (type(BrandIcon) == 'string' and BrandIcon ~= '')
+        local TopBrandVisible = HasBrand and BrandPosition ~= 'Sidebar' and T > 0
+        local SidebarBrandVisible = HasBrand and BrandPosition == 'Sidebar'
+        TopBrand.Visible = TopBrandVisible
+        SidebarBrand.Visible = SidebarBrandVisible
+        if HasBrand then
+            local BrandLabelText = tostring(BrandText or '')
+            for _, Part in next, { { TopBrand; TopBrandIcon; TopBrandLabel }; { SidebarBrand; SidebarBrandIcon; SidebarBrandLabel } } do
+                local Frame, Icon, Label = Part[1], Part[2], Part[3]
+                Label.Text = BrandLabelText
+                local HasBrandIcon = type(BrandIcon) == 'string' and BrandIcon ~= ''
+                Icon.Visible = HasBrandIcon
+                if HasBrandIcon then
+                    Library:SetIcon(Icon, BrandIcon, BrandFallback)
+                    Icon.Position = UDim2.new(0, 0, 0.5, 0)
+                    Label.Position = UDim2.new(0, 24, 0, 0)
+                    Label.Size = UDim2.new(1, -24, 1, 0)
+                else
+                    Label.Position = UDim2.new(0, 0, 0, 0)
+                    Label.Size = UDim2.new(1, 0, 1, 0)
+                end
+                SetDynamicColor(Label, 'TextColor3', function()
+                    return ResolveSkinColor(Library:GetSkinOption('BrandColor'), Library.FontColor)
+                end)
+                SetDynamicColor(Icon, 'TextColor3', function()
+                    local C = Library:GetSkinOption('BrandIconColor')
+                    if C == nil then
+                        C = Library:GetSkinOption('BrandColor')
+                    end
+                    if C == nil then
+                        C = 'AccentColor'
+                    end
+                    return ResolveSkinColor(C, Library.AccentColor)
+                end)
+            end
+        end
+        if TopBrandVisible then
+            TopBrand.Position = UDim2.new(0, 14, 0, 0)
+            TopBrand.Size = UDim2.new(0, 220, 0, T)
+        end
+
+        local SearchPosition = Library:GetSkinOption('SearchPosition')
+        local SearchPlaceholder = Library:GetSkinOption('SearchPlaceholder')
+        local SidebarSearchVisible = SearchPosition == 'Sidebar'
+        local TopSearchVisible = SearchPosition == 'TopBar' and T > 0
+        SidebarSearchBox.Visible = SidebarSearchVisible
+        TopSearchBox.Visible = TopSearchVisible
+        local Placeholder = type(SearchPlaceholder) == 'string' and SearchPlaceholder or 'Search...'
+        if SidebarSearchInput.PlaceholderText ~= Placeholder then
+            SidebarSearchInput.PlaceholderText = Placeholder
+        end
+        if TopSearchInput.PlaceholderText ~= Placeholder then
+            TopSearchInput.PlaceholderText = Placeholder
+        end
+        if TopSearchVisible then
+            TopSearchBox.AnchorPoint = Vector2.new(1, 0.5)
+            TopSearchBox.Position = UDim2.new(1, -14, 0, T / 2)
+            TopSearchBox.Size = UDim2.new(0, 150, 0, 24)
+        end
+
+        local HeaderHeight = 0
+        local RowY = 0
+        if SidebarBrandVisible then
+            RowY = RowY + 38
+        end
+        if SidebarSearchVisible then
+            SidebarSearchBox.Position = UDim2.new(0, 10, 0, RowY + 5)
+            SidebarSearchBox.Size = UDim2.new(1, -20, 0, 28)
+            RowY = RowY + 38
+        end
+        if RowY > 0 then
+            HeaderHeight = RowY + 4
+        end
+        Chrome.SidebarHeaderHeight = HeaderHeight
+        SidebarHeader.Size = UDim2.new(1, 0, 0, HeaderHeight)
+
+        local Mode = Library:GetSkinOption('ActiveTabHeader')
+        local ContentOffset = Mode == 'Content' and 34 or 0
+        Chrome.ContentOffset = ContentOffset
+        TabContainer.Position = UDim2.new(0, 8, 0, 8 + ContentOffset)
+        TabContainer.Size = UDim2.new(1, -16, 1, -(16 + ContentOffset))
+
+        ApplyTabLayout()
+        UpdateActiveTabHeader()
+    end
+
+    ApplyTabFilter = function(Text)
+        local Filter = tostring(Text or ''):lower()
+        Window.TabFilter = Filter
+        for _, Tab in next, Window.Tabs do
+            local Match = Filter == '' or tostring(Tab.Name):lower():find(Filter, 1, true) ~= nil
+            if Tab.Button then
+                Tab.Button.Visible = Match
+            end
+            Tab.FilterMatch = Match
+        end
+        RefreshSidebarSections()
+        ApplyTabOverflow()
+        return Window
+    end
+
+    function Window:ApplyChrome()
+        ApplyChrome()
+        return Window
+    end
+
+    function Window:UpdateActiveTabHeader(Tab)
+        UpdateActiveTabHeader(Tab)
+        return Window
+    end
+
+    function Window:SetTabFilter(Text)
+        local Filter = Text ~= nil and tostring(Text) or ''
+        UpdatingSearch = true
+        for _, Box in next, { SidebarSearchInput, TopSearchInput } do
+            if Box.Text ~= Filter then
+                Box.Text = Filter
+            end
+        end
+        UpdatingSearch = false
+        return ApplyTabFilter(Filter)
+    end
+
+    function Window:GetTabFilter()
+        return Window.TabFilter or ''
     end
 
     function Window:SetTabLayout(Style)
@@ -15585,11 +16555,27 @@ function Library:CreateWindow(...)
             Hovered = false;
         };
 
+        local HasCustomIcon = Icon ~= nil and Icon ~= false and Icon ~= ''
+        if not HasCustomIcon then
+            local SkinIconName, SkinIconFallback = Library:GetSkinIcon('TabIcons', Name)
+            if SkinIconName then
+                Icon = SkinIconName
+                IconFallback = SkinIconFallback
+                Tab.SkinIcon = true
+            end
+        end
+        Tab.CustomIcon = HasCustomIcon
+        Tab.IconFallback = IconFallback
+
+        Window.TabOrderCount = (Window.TabOrderCount or 0) + 1
+        Tab.OrderIndex = Window.TabOrderCount
+
         local TabButtonWidth = Library:GetTextBounds(Name, Library.Font, Library.FontSize + 2);
         local TabButton = Library:Create('Frame', {
             BackgroundColor3 = GetRoleColor('TabButtonColor');
             BorderColor3 = Library.OutlineColor;
             Size = UDim2.new(0, TabButtonWidth + 8 + 4, 1, 0);
+            LayoutOrder = Tab.OrderIndex;
             ZIndex = 1;
             Parent = TabArea;
         });
@@ -15661,7 +16647,8 @@ function Library:CreateWindow(...)
             TabButton.BackgroundTransparency = Transparency
             local Indicator = Tab.Indicator
             if Indicator then
-                local ShowIndicator = Active and not (Style == 'Pill' and not Sidebar)
+                local IndicatorEnabled = Library:GetSkinOption('TabIndicator', true) ~= false
+                local ShowIndicator = Active and IndicatorEnabled and not (Style == 'Pill' and not Sidebar)
                 Indicator.Visible = ShowIndicator
                 if Sidebar then
                     if TabLayout == 'RightSidebar' then
@@ -15670,7 +16657,7 @@ function Library:CreateWindow(...)
                         Indicator.Position = UDim2.new(0, 3, 0.5, -7)
                     end
                     Indicator.Size = UDim2.fromOffset(3, 14)
-                elseif IsBelowLayout() then
+                elseif IsBelowLayout() or Library:GetSkinOption('TabIndicatorSide') == 'Bottom' then
                     Indicator.Position = UDim2.new(0, 0, 1, -2)
                     Indicator.Size = UDim2.new(1, 0, 0, 2)
                 else
@@ -15679,26 +16666,54 @@ function Library:CreateWindow(...)
                 end
                 Library:SetCorner(Indicator, UDim.new(1, 0))
             end
+            local LabelData = Library.RegistryMap[TabButtonLabel]
+            if LabelData then
+                LabelData.Properties.TextColor3 = function()
+                    local C = Tab.Active and Library:GetSkinOption('TabTextActiveColor') or Library:GetSkinOption('TabTextInactiveColor')
+                    return ResolveSkinColor(C, Library.FontColor)
+                end
+            end
+            TabButtonLabel.TextColor3 = ResolveSkinColor(Active and Library:GetSkinOption('TabTextActiveColor') or Library:GetSkinOption('TabTextInactiveColor'), Library.FontColor)
             if Tab.IconObject then
                 Tab.IconObject.Position = UDim2.new(0, Sidebar and 10 or 4, 0.5, 0)
+                local IconData = Library.RegistryMap[Tab.IconObject]
+                if IconData then
+                    IconData.Properties.TextColor3 = function()
+                        local C = Tab.Active and Library:GetSkinOption('TabIconActiveColor') or Library:GetSkinOption('TabIconInactiveColor')
+                        return ResolveSkinColor(C, Library.FontColor)
+                    end
+                end
+                Tab.IconObject.TextColor3 = ResolveSkinColor(Active and Library:GetSkinOption('TabIconActiveColor') or Library:GetSkinOption('TabIconInactiveColor'), Library.FontColor)
             end
         end
 
         local function ResizeTabButton(HasIcon)
             local Sidebar = TabLayout == 'LeftSidebar' or TabLayout == 'RightSidebar'
             local Style = NormalizeTabButtonStyle(TabButtonStyle) or 'Default'
+            local DisplayName = Name
+            if Library:GetSkinOption('TabUppercase', false) == true then
+                DisplayName = DisplayName:upper()
+            end
+            if TabButtonLabel.Text ~= DisplayName then
+                TabButtonLabel.Text = DisplayName
+            end
             if Sidebar then
                 TabButton.Size = UDim2.new(1, 0, 0, 32)
                 TabButton:SetAttribute('LibraryTabNoBorder', true)
                 TabButton.BorderSizePixel = 0
                 TabButton:SetAttribute('NoCorner', nil)
                 local OffsetRadius = 4
-                local BaseRadius = Library.CornerRadius
-                if typeof(BaseRadius) == 'UDim' then
-                    if BaseRadius.Scale and BaseRadius.Scale > 0 then
-                        OffsetRadius = 10
-                    else
-                        OffsetRadius = math.clamp(BaseRadius.Offset + 4, 4, 16)
+                local SkinRadius = tonumber(Library:GetSkinOption('SidebarTabCornerRadius'))
+                if SkinRadius then
+                    OffsetRadius = math.clamp(SkinRadius, 0, 24)
+                else
+                    local BaseRadius = Library.CornerRadius
+                    if typeof(BaseRadius) == 'UDim' then
+                        if BaseRadius.Scale and BaseRadius.Scale > 0 then
+                            OffsetRadius = 10
+                        else
+                            OffsetRadius = math.clamp(BaseRadius.Offset + 4, 4, 16)
+                        end
                     end
                 end
                 Library:SetCorner(TabButton, UDim.new(0, OffsetRadius))
@@ -15709,7 +16724,7 @@ function Library:CreateWindow(...)
                 Tab.ButtonWidth = 0
             else
                 local Extra = Style == 'Pill' and 22 or 12
-                local Width = Library:GetTextBounds(Name, Library.Font, Library.FontSize + 2) + Extra + (HasIcon and 16 or 0)
+                local Width = Library:GetTextBounds(DisplayName, Library.Font, Library.FontSize + 2) + Extra + (HasIcon and 16 or 0)
                 local HeightOffset = Style == 'Pill' and -4 or 0
                 TabButton.Size = UDim2.new(0, Width, 1, HeightOffset)
                 Tab.ButtonWidth = Width
@@ -15763,6 +16778,9 @@ function Library:CreateWindow(...)
             IconFallback = IconFallback;
             OnChange = function(Self, IconObject, HasIcon)
                 ResizeTabButton(HasIcon)
+                if Tab.Active then
+                    UpdateActiveTabHeader(Tab)
+                end
             end;
         })
         local TabIndicator = Library:Create('Frame', {
@@ -15900,20 +16918,29 @@ function Library:CreateWindow(...)
 
             Blocker.BackgroundTransparency = 0;
             Tab.Active = true;
+            Window.ActiveTab = Tab;
             ApplyTabVisual();
             TabFrame.Visible = true;
+            UpdateActiveTabHeader(Tab);
             Library:ScrollIntoView(TabBarInner, TabButton)
         end;
         function Tab:HideTab()
             Blocker.BackgroundTransparency = 1;
             Tab.Active = false;
+            if Window.ActiveTab == Tab then
+                Window.ActiveTab = nil
+            end
             ApplyTabVisual();
             TabFrame.Visible = false;
         end;
         function Tab:SetLayoutOrder(Position)
+            Tab.CustomOrder = Position
             TabButton.LayoutOrder = Position;
             if TabListLayout and TabListLayout.ApplyLayout then
                 TabListLayout:ApplyLayout();
+            end
+            if RefreshSidebarSections then
+                RefreshSidebarSections()
             end
             if ApplyTabOverflow then
                 ApplyTabOverflow();
@@ -16059,6 +17086,7 @@ function Library:CreateWindow(...)
                 Parent = BoxInner;
             });
             Library:AddToRegistry(Highlight, { BackgroundColor3 = 'AccentColor' });
+            Groupbox.Highlight = Highlight;
             local GroupboxLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 18);
                 Position = UDim2.new(0, 4, 0, 2);
@@ -16087,11 +17115,12 @@ function Library:CreateWindow(...)
                         Size = Size + Element.Size.Y.Offset;
                     end
                 end
-                BoxOuter.Size = UDim2.new(1, 0, 0, 20 + Size + 2 + 2);
+                BoxOuter.Size = UDim2.new(1, 0, 0, (Groupbox.HeaderHeight or 20) + Size + 2 + 2);
             end
             Groupbox.Container = Container;
             setmetatable(Groupbox, BaseGroupbox);
             Library:SetupGroupboxIcon(Groupbox, BoxOuter, BoxInner, GroupboxLabel, Info)
+            Library:UpdateGroupboxSkin(Groupbox)
             Groupbox:AddBlank(3);
             Groupbox:Resize();
             Store[Info.Name] = Groupbox;
@@ -16141,6 +17170,7 @@ function Library:CreateWindow(...)
             Library:AddToRegistry(Highlight, {
                 BackgroundColor3 = 'AccentColor';
             });
+            Groupbox.Highlight = Highlight;
             local GroupboxLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 18);
                 Position = UDim2.new(0, 4, 0, 2);
@@ -16170,12 +17200,13 @@ function Library:CreateWindow(...)
                     end;
                 end;
 
-                BoxOuter.Size = UDim2.new(1, 0, 0, 20 + Size + 2 + 2);
+                BoxOuter.Size = UDim2.new(1, 0, 0, (Groupbox.HeaderHeight or 20) + Size + 2 + 2);
             end;
 
             Groupbox.Container = Container;
             setmetatable(Groupbox, BaseGroupbox);
             Library:SetupGroupboxIcon(Groupbox, BoxOuter, BoxInner, GroupboxLabel, Info)
+            Library:UpdateGroupboxSkin(Groupbox)
             Groupbox:AddBlank(3);
             Groupbox:Resize();
 
@@ -17081,6 +18112,12 @@ function Library:CreateWindow(...)
         return Window
     end
 
+    local SkinWindowRadius = tonumber(Library:GetSkinOption('WindowCornerRadius', nil))
+    if SkinWindowRadius then
+        Window:SetCornerRadius(SkinWindowRadius)
+        Window.SkinCorner = true
+    end
+    ApplyChrome()
     Library:RunStyleHooks(Window, 'Window', { Config = Config })
     table.insert(Library.Windows, Window)
     Window.Holder = Outer;
