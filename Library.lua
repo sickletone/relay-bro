@@ -386,9 +386,13 @@ function Library:SetFont(Font)
     end
 
     if Library.Watermark and Library.WatermarkText and Library.WatermarkText.Text ~= '' then
-        local Text = Library.WatermarkText.Text
-        local X, Y = Library:GetTextBounds(Text, NewFont, Library.FontSize)
-        Library.Watermark.Size = UDim2.new(0, X + 15, 0, (Y * 1.5) + 3)
+        if Library.FitWatermark then
+            Library:FitWatermark()
+        else
+            local Text = Library.WatermarkText.Text
+            local X, Y = Library:GetTextBounds(Text, NewFont, Library.FontSize)
+            Library.Watermark.Size = UDim2.new(0, X + 15, 0, (Y * 1.5) + 3)
+        end
     end
 
     if Library.RefreshKeybinds then
@@ -565,6 +569,34 @@ function Library:GetSkinOption(Key, Default)
         return Library.SkinDefaults[Key]
     end
     return Default
+end
+
+function Library:AnimationsEnabled()
+    return Library:GetSkinOption('Animations', false) == true
+end
+
+function Library:GetAnimationDuration(Base)
+    local Speed = tonumber(Library:GetSkinOption('AnimationSpeed', 1)) or 1
+    if Speed <= 0 then
+        Speed = 1
+    end
+    return math.max((tonumber(Base) or 0.2) / Speed, 0.01)
+end
+
+function Library:Tween(Object, Duration, Properties, Style, Direction)
+    if not Object then
+        return nil
+    end
+    local Info = TweenInfo.new(
+        tonumber(Duration) or 0.2,
+        Style or Enum.EasingStyle.Quint,
+        Direction or Enum.EasingDirection.Out
+    )
+    local Tween = TweenService:Create(Object, Info, Properties)
+    if Tween then
+        pcall(function() Tween:Play() end)
+    end
+    return Tween
 end
 
 function Library:GetSkinIcon(MapKey, Name)
@@ -1381,11 +1413,37 @@ function Library:ApplySkin(SkinOrName)
         end
     end
 
+    for _, Window in next, Library.Windows or {} do
+        for _, Tab in next, Window.Tabs or {} do
+            for _, Groupbox in next, Tab.Groupboxes or {} do
+                if Groupbox.Resize then
+                    Groupbox:Resize()
+                end
+            end
+            for _, SubTab in next, Tab.SubTabs or {} do
+                for _, Groupbox in next, SubTab.Groupboxes or {} do
+                    if Groupbox.Resize then
+                        Groupbox:Resize()
+                    end
+                end
+            end
+        end
+    end
+
     Library:UpdateColorsUsingRegistry()
     Library:UpdateOutlines()
     Library:UpdateCorners()
     if Library.RefreshGroupboxJoins then
         Library:RefreshGroupboxJoins()
+    end
+    if Library.ApplySystemWidgetStyles then
+        Library:ApplySystemWidgetStyles()
+    end
+    if Library.RefreshKeybinds then
+        Library:RefreshKeybinds()
+    end
+    if Library.RefreshMobileButtons then
+        Library:RefreshMobileButtons()
     end
     Library:UpdateScrollBars()
     Library:UpdateBlur()
@@ -1609,6 +1667,17 @@ Library:RegisterSkin('Modern', {
     AccentColor = Color3.fromRGB(77, 141, 255);
     OutlineColor = Color3.fromRGB(42, 46, 56);
     RiskColor = Color3.fromRGB(255, 92, 110);
+    Animations = true;
+    AnimationSpeed = 1;
+    WireframeDrag = false;
+    ComponentStyle = 'Modern';
+    ButtonCornerRadius = 5;
+    InputCornerRadius = 5;
+    KeyPickerCornerRadius = 4;
+    ColorSwatchSize = 15;
+    WatermarkStyle = 'Modern';
+    KeybindStyle = 'Modern';
+    NotificationStyle = 'Modern';
     Roles = {
         WindowColor = function() return Library.BackgroundColor:Lerp(Color3.new(0, 0, 0), 0.2) end;
         SidebarColor = function() return Library.BackgroundColor end;
@@ -1630,7 +1699,7 @@ Library:RegisterSkin('Modern', {
     TabSidebarWidth = 126;
     TabPadding = 2;
     TabButtonStyle = 'Pill';
-    TabIndicator = false;
+    TabIndicator = true;
     SidebarTabCornerRadius = 6;
     SidebarTabHeight = 28;
     SidebarFlush = true;
@@ -2284,6 +2353,9 @@ function Library:MakeWheelScrollable(Frame)
     end
 
     Frame:SetAttribute('WheelScroll', true)
+    local SmoothTarget = nil
+    local SmoothTween = nil
+    local IdleToken = 0
     Library:TrackedConnect(InputService.InputChanged, function(Input)
         if Input.UserInputType ~= Enum.UserInputType.MouseWheel then
             return
@@ -2295,20 +2367,55 @@ function Library:MakeWheelScrollable(Frame)
             return
         end
 
+        local Smooth = Library.AnimationsEnabled()
         if Frame.ScrollingDirection == Enum.ScrollingDirection.Y then
             local MaxY = math.max(Frame.AbsoluteCanvasSize.Y - Frame.AbsoluteSize.Y, 0)
             if MaxY <= 0 then
                 return
             end
-            local Y = math.clamp(Frame.CanvasPosition.Y - Input.Position.Y * 24, 0, MaxY)
-            Frame.CanvasPosition = Vector2.new(Frame.CanvasPosition.X, Y)
+            local BaseY = Smooth and SmoothTarget and SmoothTarget.Y or Frame.CanvasPosition.Y
+            local Y = math.clamp(BaseY - Input.Position.Y * 24, 0, MaxY)
+            if Smooth then
+                SmoothTarget = Vector2.new(Frame.CanvasPosition.X, Y)
+                if SmoothTween then
+                    pcall(function() SmoothTween:Cancel() end)
+                end
+                SmoothTween = Library:Tween(Frame, Library:GetAnimationDuration(0.16), { CanvasPosition = SmoothTarget }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                IdleToken = IdleToken + 1
+                local Token = IdleToken
+                task.delay(Library:GetAnimationDuration(0.16) + 0.06, function()
+                    if IdleToken == Token then
+                        SmoothTarget = nil
+                        SmoothTween = nil
+                    end
+                end)
+            else
+                Frame.CanvasPosition = Vector2.new(Frame.CanvasPosition.X, Y)
+            end
         else
             local Max = math.max(Frame.AbsoluteCanvasSize.X - Frame.AbsoluteSize.X, 0)
             if Max <= 0 then
                 return
             end
-            local X = math.clamp(Frame.CanvasPosition.X - Input.Position.Y * 24, 0, Max)
-            Frame.CanvasPosition = Vector2.new(X, Frame.CanvasPosition.Y)
+            local BaseX = Smooth and SmoothTarget and SmoothTarget.X or Frame.CanvasPosition.X
+            local X = math.clamp(BaseX - Input.Position.Y * 24, 0, Max)
+            if Smooth then
+                SmoothTarget = Vector2.new(X, Frame.CanvasPosition.Y)
+                if SmoothTween then
+                    pcall(function() SmoothTween:Cancel() end)
+                end
+                SmoothTween = Library:Tween(Frame, Library:GetAnimationDuration(0.16), { CanvasPosition = SmoothTarget }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                IdleToken = IdleToken + 1
+                local Token = IdleToken
+                task.delay(Library:GetAnimationDuration(0.16) + 0.06, function()
+                    if IdleToken == Token then
+                        SmoothTarget = nil
+                        SmoothTween = nil
+                    end
+                end)
+            else
+                Frame.CanvasPosition = Vector2.new(X, Frame.CanvasPosition.Y)
+            end
         end
     end)
 end
@@ -2777,12 +2884,18 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
             local HasMoved = false
             local Wireframe = nil
             local ChangedConn, EndedConn
+            local SkinWireframe = Library.GetSkinOption == nil or Library:GetSkinOption('WireframeDrag', true) ~= false
+            local UseWireframe = IsWindow and Library.WireframeDrag and SkinWireframe
+            local AnimScale = IsWindow and Instance:FindFirstChildOfClass('UIScale')
+            if AnimScale and Library.AnimationsEnabled() then
+                Library:Tween(AnimScale, Library:GetAnimationDuration(0.16), { Scale = 1.012 })
+            end
 
             ChangedConn = Library:TrackedConnect(InputService.InputChanged, function(Change)
                 if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                     local Delta = Change.Position - DragStart
                     
-                    if IsWindow and Library.WireframeDrag then
+                    if UseWireframe then
                         if not HasMoved and Delta.Magnitude > 2 then
                             HasMoved = true
                             
@@ -2825,11 +2938,14 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
                     ChangedConn:Disconnect()
                     EndedConn:Disconnect()
                     
-                    if IsWindow and Library.WireframeDrag and HasMoved and Wireframe then
+                    if UseWireframe and HasMoved and Wireframe then
                         Instance.Position = Wireframe.Position
                         
                         Wireframe:Destroy()
                         Wireframe = nil
+                    end
+                    if AnimScale and Library.AnimationsEnabled() then
+                        Library:Tween(AnimScale, Library:GetAnimationDuration(0.2), { Scale = 1 })
                     end
                 end
             end)
@@ -2838,22 +2954,29 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
 end;
 
 function Library:AddToolTip(InfoStr, HoverInstance)
-    local X, Y = Library:GetTextBounds(InfoStr, Library.Font, Library.FontSize);
+    local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
+    local TextSize = Modern and math.max(Library.FontSize - 1, 9) or Library.FontSize
+    local X, Y = Library:GetTextBounds(InfoStr, Library.Font, TextSize);
+    local PadX = Modern and 7 or 3
+    local PadY = Modern and 4 or 1
     local Tooltip = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor,
         BorderColor3 = Library.OutlineColor,
 
-        Size = UDim2.fromOffset(X + 5, Y + 4),
+        Size = UDim2.fromOffset(X + PadX * 2 + 1, Y + PadY * 2 + 1),
         ZIndex = 100,
         Parent = Library.PopupGui or Library.ScreenGui,
 
         Visible = false,
     })
+    if Modern then
+        Library:SetCorner(Tooltip, 5)
+    end
 
     local Label = Library:CreateLabel({
-        Position = UDim2.fromOffset(3, 1),
+        Position = UDim2.fromOffset(PadX, PadY),
         Size = UDim2.fromOffset(X, Y);
-        TextSize = Library.FontSize;
+        TextSize = TextSize;
         Text = InfoStr,
         TextColor3 = Library.FontColor,
         TextXAlignment = Enum.TextXAlignment.Left;
@@ -2862,7 +2985,12 @@ function Library:AddToolTip(InfoStr, HoverInstance)
         Parent = Tooltip;
     });
     Library:AddToRegistry(Tooltip, {
-        BackgroundColor3 = 'MainColor';
+        BackgroundColor3 = function()
+            if Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern' then
+                return GetRoleColor('GroupboxColor')
+            end
+            return Library.MainColor
+        end;
         BorderColor3 = 'OutlineColor';
     });
     Library:AddToRegistry(Label, {
@@ -2893,28 +3021,32 @@ function Library:AddToolTip(InfoStr, HoverInstance)
 end
 
 function Library:OnHighlight(HighlightInstance, Instance, Properties, PropertiesDefault)
-    HighlightInstance.MouseEnter:Connect(function()
+    local function ApplyHighlight(Target)
         local Reg = Library.RegistryMap[Instance];
-
-        for Property, ColorIdx in next, Properties do
-            Instance[Property] = Library[ColorIdx] or ColorIdx;
-
+        local Animated = Library.AnimationsEnabled()
+        local Props = {}
+        for Property, ColorIdx in next, Target do
+            local Color = Library[ColorIdx] or ColorIdx;
             if Reg and Reg.Properties[Property] then
                 Reg.Properties[Property] = ColorIdx;
-            end;
-        end;
+            end
+            if Animated and typeof(Color) == 'Color3' and Property ~= 'ZIndex' then
+                Props[Property] = Color
+            else
+                Instance[Property] = Color;
+            end
+        end
+        if next(Props) then
+            Library:Tween(Instance, Library:GetAnimationDuration(0.12), Props)
+        end
+    end
+
+    HighlightInstance.MouseEnter:Connect(function()
+        ApplyHighlight(Properties)
     end)
 
     HighlightInstance.MouseLeave:Connect(function()
-        local Reg = Library.RegistryMap[Instance];
-
-        for Property, ColorIdx in next, PropertiesDefault do
-            Instance[Property] = Library[ColorIdx] or ColorIdx;
-
-            if Reg and Reg.Properties[Property] then
-                Reg.Properties[Property] = ColorIdx;
-            end;
-        end;
+        ApplyHighlight(PropertiesDefault)
     end)
 end;
 
@@ -3931,6 +4063,7 @@ do
     local Funcs = {};
 
     function Funcs:AddColorPicker(Idx, Info)
+        local OwnerAddon = self
         local ToggleLabel = self.TextLabel;
         local AddonParent = self.AddonHolder or ToggleLabel;
         assert(Info.Default, 'AddColorPicker: Missing default value.');
@@ -5253,8 +5386,28 @@ do
         end;
 
         ColorPicker.DisplayFrame = DisplayFrame
+        ColorPicker.CheckerFrame = CheckerFrame
         ColorPicker.Outer = PickerFrameOuter
         ColorPicker.Label = DisplayLabel
+        function ColorPicker:ApplySkinStyle()
+            local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
+            local SwatchSize = Modern and math.clamp(tonumber(Library:GetSkinOption('ColorSwatchSize', 15)) or 15, 10, 24) or 0
+            if Modern then
+                DisplayFrame.Size = UDim2.fromOffset(SwatchSize, SwatchSize)
+                CheckerFrame.Position = UDim2.fromOffset(1, 1)
+                CheckerFrame.Size = UDim2.new(1, -2, 1, -2)
+                Library:SetCorner(DisplayFrame, 4)
+            else
+                DisplayFrame.Size = UDim2.fromOffset(28, 14)
+                CheckerFrame.Position = UDim2.fromOffset(0, 0)
+                CheckerFrame.Size = UDim2.new(0, 27, 0, 13)
+                Library:SetCorner(DisplayFrame, Library.CornerRadius)
+            end
+            if OwnerAddon and OwnerAddon.RefreshAddonLayout then
+                OwnerAddon:RefreshAddonLayout()
+            end
+            return ColorPicker
+        end
         Library:AddComponentAPI(ColorPicker, {
             Frame = DisplayFrame;
             Label = DisplayLabel;
@@ -5390,6 +5543,35 @@ do
             ZIndex = 110,
             Parent = Library.KeybindContainer,
         })
+        KeybindEntry:SetAttribute('KeybindRow', true)
+
+        local KeyBadge = Library:Create('Frame', {
+            BackgroundColor3 = Library.MainColor,
+            BorderColor3 = Library.OutlineColor,
+            BorderMode = Enum.BorderMode.Inset,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.fromOffset(22, 16),
+            Visible = false,
+            ZIndex = 111,
+            Parent = KeybindEntry,
+        })
+        Library:AddToRegistry(KeyBadge, {
+            BackgroundColor3 = function()
+                return Library.BackgroundColor:Lerp(Library.FontColor, 0.1)
+            end;
+            BorderColor3 = 'OutlineColor';
+        }, true)
+        local KeyBadgeLabel = Library:CreateLabel({
+            Size = UDim2.new(1, 0, 1, 0),
+            TextSize = 9,
+            TextXAlignment = Enum.TextXAlignment.Center,
+            ZIndex = 112,
+            Parent = KeyBadge,
+        }, true)
+        Library:AddToRegistry(KeyBadgeLabel, {
+            TextColor3 = 'FontColor';
+        }, true)
 
         local ContainerLabel = Library:CreateLabel({
             Position = UDim2.new(0, 2, 0, 0),
@@ -5398,6 +5580,20 @@ do
             TextXAlignment = Enum.TextXAlignment.Left,
             ZIndex = 111,
             Parent = KeybindEntry,
+        }, true)
+        local ModeLabel = Library:CreateLabel({
+            Position = UDim2.new(1, -42, 0, 0),
+            Size = UDim2.new(0, 42, 1, 0),
+            TextSize = 10,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Visible = false,
+            ZIndex = 111,
+            Parent = KeybindEntry,
+        }, true)
+        Library:AddToRegistry(ModeLabel, {
+            TextColor3 = function()
+                return Library.FontColor:Lerp(Library.BackgroundColor, 0.4)
+            end
         }, true)
 
         local Modes = Info.Modes or { 'Always', 'Toggle', 'Hold', 'None' };
@@ -5452,12 +5648,14 @@ do
         local function FitPickOuter(Value)
             local KeyText = tostring(Value == 'None' and '...' or Value)
             local KeyWidth = 28
+            local TextSize = tonumber(DisplayLabel.TextSize) or math.max(Library.FontSize - 1, 8)
             if #KeyText > 4 then
-                local Measured = Library:GetTextBounds(KeyText, Library.Font, math.max(Library.FontSize - 1, 8))
-                local RawWidth = tonumber(Measured) or (#KeyText * math.max(Library.FontSize - 1, 8) * 0.62)
+                local Measured = Library:GetTextBounds(KeyText, DisplayLabel.Font or Library.Font, TextSize)
+                local RawWidth = tonumber(Measured) or (#KeyText * TextSize * 0.62)
                 KeyWidth = math.clamp(math.ceil(RawWidth) + 9, 28, 76)
             end
-            PickOuter.Size = UDim2.new(0, KeyWidth, 0, 15)
+            KeyPicker.KeyHeight = KeyPicker.KeyHeight or 15
+            PickOuter.Size = UDim2.new(0, KeyWidth, 0, KeyPicker.KeyHeight)
             if ParentObj and ParentObj.RefreshAddonLayout then
                 ParentObj:RefreshAddonLayout()
             end
@@ -5470,9 +5668,34 @@ do
             end;
 
             local State = KeyPicker:GetState();
+            local Modern = Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern'
 
             local displayKey = (KeyPicker.Value == 'None') and '...' or KeyPicker.Value
-            ContainerLabel.Text = string.format('[%s] %s (%s)', displayKey, Info.Text, KeyPicker.Mode);
+            local BadgeWidth = 22
+            if Modern then
+                KeybindEntry.Size = UDim2.new(1, 0, 0, 22)
+                local KeyText = string.upper(tostring(displayKey))
+                KeyBadgeLabel.Text = KeyText
+                KeyBadgeLabel.Font = ResolveFont('GothamBold')
+                local KeyWidth = Library:GetTextBounds(KeyText, KeyBadgeLabel.Font, KeyBadgeLabel.TextSize)
+                BadgeWidth = math.clamp(math.ceil(tonumber(KeyWidth) or (#KeyText * 5.6)) + 12, 22, 74)
+                KeyBadge.Size = UDim2.fromOffset(BadgeWidth, 16)
+                KeyBadge.Visible = true
+                ContainerLabel.Text = tostring(Info.Text or '')
+                ContainerLabel.Position = UDim2.new(0, BadgeWidth + 6, 0, 0)
+                ContainerLabel.Size = UDim2.new(1, -(BadgeWidth + 6 + 42), 1, 0)
+                ContainerLabel.TextSize = Library.FontSize - 1
+                ModeLabel.Text = tostring(KeyPicker.Mode or '')
+                ModeLabel.Visible = true
+            else
+                KeybindEntry.Size = UDim2.new(1, 0, 0, 18)
+                KeyBadge.Visible = false
+                ModeLabel.Visible = false
+                ContainerLabel.Text = string.format('[%s] %s (%s)', displayKey, Info.Text, KeyPicker.Mode);
+                ContainerLabel.Position = UDim2.new(0, 2, 0, 0)
+                ContainerLabel.Size = UDim2.new(1, -4, 1, 0)
+                ContainerLabel.TextSize = Library.FontSize - 1
+            end
             local kbMode = Library.KeybindMode or 'All'
             if KeyPicker.Mode == 'None' then
                 KeybindEntry.Visible = false
@@ -5495,20 +5718,46 @@ do
             ContainerLabel.TextColor3 = State and Library.AccentColor or Library.FontColor;
             Library.RegistryMap[ContainerLabel].Properties.TextColor3 = State and 'AccentColor' or 'FontColor';
 
+            local RowHeight = Modern and 22 or 18
             local YSize = 0
             local XSize = 0
+            local VisibleCount = 0
+            local TotalCount = 0
 
             for _, Frame in next, Library.KeybindContainer:GetChildren() do
-                if Frame:IsA('Frame') and Frame.Visible then
-                    YSize = YSize + 18;
-                    local LabelChild = Frame:FindFirstChildOfClass('TextLabel')
-                    if LabelChild and (LabelChild.TextBounds.X + 20 > XSize) then
-                        XSize = LabelChild.TextBounds.X + 20 
+                if Frame:IsA('Frame') and Frame:GetAttribute('KeybindRow') then
+                    TotalCount = TotalCount + 1
+                    if Frame.Visible then
+                        VisibleCount = VisibleCount + 1
+                        YSize = YSize + RowHeight
+                        if Modern then
+                            local TextWidth = tonumber(ContainerLabel.TextBounds.X) or 0
+                            XSize = math.max(XSize, TextWidth + BadgeWidth + 70)
+                        else
+                            local LabelChild = Frame:FindFirstChildOfClass('TextLabel')
+                            if LabelChild and (LabelChild.TextBounds.X + 20 > XSize) then
+                                XSize = LabelChild.TextBounds.X + 20
+                            end
+                        end
                     end
-                end;
-            end;
+                end
+            end
 
-            Library.KeybindFrame.Size = UDim2.new(0, math.max(XSize + 10 + 15, 210), 0, YSize + 23)
+            if Modern then
+                if Library.KeybindEmpty then
+                    Library.KeybindEmpty.Visible = VisibleCount == 0
+                end
+                if Library.KeybindCountLabel then
+                    Library.KeybindCountLabel.Text = string.format('[%d / %d]', VisibleCount, TotalCount)
+                end
+                local RowsHeight = YSize > 0 and YSize or 20
+                Library.KeybindFrame.Size = UDim2.new(0, math.max(XSize + 24, 200), 0, RowsHeight + 34)
+            else
+                if Library.KeybindEmpty then
+                    Library.KeybindEmpty.Visible = false
+                end
+                Library.KeybindFrame.Size = UDim2.new(0, math.max(XSize + 10 + 15, 210), 0, YSize + 23)
+            end
         end;
         function KeyPicker:GetState()
             if KeyPicker.Mode == 'None' then
@@ -5799,6 +6048,28 @@ do
         KeyPicker.Outer = PickOuter
         KeyPicker.Inner = PickInner
         KeyPicker.Label = DisplayLabel
+        KeyPicker.KeyHeight = 15
+        function KeyPicker:ApplySkinStyle()
+            local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
+            KeyPicker.KeyHeight = Modern and 16 or 15
+            local Radius = Modern and (tonumber(Library:GetSkinOption('KeyPickerCornerRadius', 4)) or 4) or Library.CornerRadius
+            Library:SetCorner(PickOuter, Radius)
+            Library:SetCorner(PickInner, Radius)
+            Library:SetCorner(ModeSelectOuter, Modern and 5 or Library.CornerRadius)
+            Library:SetCorner(ModeSelectInner, Modern and 5 or Library.CornerRadius)
+            if Modern then
+                DisplayLabel.Font = ResolveFont(Library:GetSkinOption('KeyPickerFont') or 'GothamBold')
+                DisplayLabel.TextSize = math.max(Library.FontSize - 3, 8)
+            else
+                DisplayLabel.Font = Library.Font
+                DisplayLabel.TextSize = math.max(Library.FontSize - 1, 8)
+            end
+            FitPickOuter(KeyPicker.Value)
+            if ParentObj and ParentObj.RefreshAddonLayout then
+                ParentObj:RefreshAddonLayout()
+            end
+            return KeyPicker
+        end
         Library:AddComponentAPI(KeyPicker, {
             Frame = PickOuter;
             Label = DisplayLabel;
@@ -6221,6 +6492,24 @@ do
 
         Button.Outer, Button.Inner, Button.Label = CreateBaseButton(Button)
         Button.Outer.Parent = Container
+        Button.Type = 'Button'
+        function Button:ApplySkinStyle()
+            local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
+            Button.Outer.Size = UDim2.new(1, Modern and 0 or -4, 0, Modern and 24 or 20)
+            local Radius = Modern and (tonumber(Library:GetSkinOption('ButtonCornerRadius', 5)) or 5) or nil
+            local Corner = Radius and UDim.new(0, Radius) or Library.CornerRadius
+            Library:SetCorner(Button.Outer, Corner)
+            Library:SetCorner(Button.Inner, Corner)
+            local Gradient = Button.Inner:FindFirstChildOfClass('UIGradient')
+            if Gradient then
+                Gradient.Enabled = not Modern
+            end
+            Button.Label.TextSize = Modern and 11 or Library.FontSize
+            if Groupbox and Groupbox.Resize then
+                Groupbox:Resize()
+            end
+            return Button
+        end
 
         InitEvents(Button)
 
@@ -6553,6 +6842,27 @@ do
         Textbox.Outer = TextBoxOuter
         Textbox.Inner = TextBoxInner
         Textbox.TextBox = Box
+        Textbox.Type = 'Input'
+        function Textbox:ApplySkinStyle()
+            local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
+            TextBoxOuter.Size = UDim2.new(1, Modern and 0 or -4, 0, Modern and 24 or 20)
+            local Radius = Modern and (tonumber(Library:GetSkinOption('InputCornerRadius', 5)) or 5) or Library.CornerRadius
+            Library:SetCorner(TextBoxOuter, Radius)
+            Library:SetCorner(TextBoxInner, Radius)
+            local Gradient = TextBoxInner:FindFirstChildOfClass('UIGradient')
+            if Gradient then
+                Gradient.Enabled = not Modern
+            end
+            InputLabel.TextSize = Modern and 11 or Library.FontSize
+            Box.TextSize = Modern and 11 or Library.FontSize
+            local PadX = Modern and 8 or 5
+            Container.Position = UDim2.new(0, PadX, 0, 0)
+            Container.Size = UDim2.new(1, -PadX, 1, 0)
+            if Groupbox and Groupbox.Resize then
+                Groupbox:Resize()
+            end
+            return Textbox
+        end
         Library:AddComponentAPI(Textbox, {
             Frame = TextBoxOuter;
             ExtraFrames = { InputLabel };
@@ -8073,6 +8383,11 @@ do
             Visible = false;
             Parent = Library.PopupGui or ScreenGui;
         });
+        local ListScale = Library:Create('UIScale', {
+            Name = 'DropdownScale';
+            Scale = 1;
+            Parent = ListOuter;
+        });
         local function RecalculateListPosition()
             ListOuter.Position = UDim2.fromOffset(DropdownOuter.AbsolutePosition.X, DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 1);
         end;
@@ -8433,13 +8748,25 @@ do
             end
             ListOuter.Visible = true;
             Library.OpenedFrames[ListOuter] = true;
-            DropdownArrow.Rotation = 180;
+            if Library.AnimationsEnabled() then
+                local Duration = Library:GetAnimationDuration(0.16)
+                ListScale.Scale = 0.96
+                Library:Tween(ListScale, Duration, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                Library:Tween(DropdownArrow, Duration, { Rotation = 180 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            else
+                ListScale.Scale = 1
+                DropdownArrow.Rotation = 180;
+            end
         end;
 
         function Dropdown:CloseDropdown()
             ListOuter.Visible = false;
             Library.OpenedFrames[ListOuter] = nil;
-            DropdownArrow.Rotation = 0;
+            if Library.AnimationsEnabled() then
+                Library:Tween(DropdownArrow, Library:GetAnimationDuration(0.14), { Rotation = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            else
+                DropdownArrow.Rotation = 0;
+            end
         end;
 
         function Dropdown:OnChanged(Func)
@@ -8561,6 +8888,7 @@ do
             end
             local Inline = Library:GetSkinOption('DropdownStyle', 'Default') == 'Inline'
             Dropdown.Inline = Inline
+            local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
             if Inline then
                 DropdownRow.Size = UDim2.new(1, 0, 0, 22)
                 DropdownLabel.Position = UDim2.new(0, 0, 0, 0)
@@ -8575,6 +8903,15 @@ do
                 DropdownLabel.TextYAlignment = Enum.TextYAlignment.Bottom
                 DropdownOuter.Position = UDim2.new(0, 0, 0, 13)
                 DropdownOuter.Size = UDim2.new(1, -4, 0, 20)
+            end
+            local BoxRadius = Modern and 5 or Library.CornerRadius
+            local ListRadius = Modern and 6 or Library.CornerRadius
+            Library:SetCorner(DropdownOuter, BoxRadius)
+            Library:SetCorner(DropdownInner, BoxRadius)
+            Library:SetCorner(ListOuter, ListRadius)
+            Library:SetCorner(ListInner, ListRadius)
+            if SearchBox then
+                Library:SetCorner(SearchBox, Modern and 4 or Library.CornerRadius)
             end
             if Groupbox and Groupbox.Resize then
                 Groupbox:Resize()
@@ -14159,6 +14496,13 @@ do
     Library.UpdateNotifAlignment = Library_UpdateNotifAlignment
     Library_UpdateNotifAlignment()
 
+    local function GetWatermarkSurfaceColor()
+        if Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern' then
+            return GetRoleColor('WindowColor')
+        end
+        return Library.MainColor
+    end
+
     local WatermarkOuter = Library:Create('Frame', {
         BackgroundTransparency = 1;
         Position = UDim2.fromOffset(10, 10);
@@ -14182,12 +14526,10 @@ do
         Parent = WatermarkInner;
     });
     Library:AddToRegistry(WatermarkInner, {
-        BackgroundColor3 = function()
-            return Library.MainColor;
-        end
+        BackgroundColor3 = GetWatermarkSurfaceColor
     });
     Library:AddToRegistry(WatermarkStroke, {
-        Color = 'AccentColor';
+        Color = 'AccentColor'
     });
     local InnerFrame = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
@@ -14198,18 +14540,39 @@ do
         Parent = WatermarkInner;
     });
     Library:AddToRegistry(InnerFrame, {
-        BackgroundColor3 = 'MainColor';
+        BackgroundColor3 = 'MainColor'
+    });
+    local WatermarkIcon = Library:CreateIcon('sparkle', {
+        Position = UDim2.new(0, 8, 0, 0.5);
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(12, 12);
+        ZIndex = 203;
+        Visible = false;
+        Parent = InnerFrame;
+    }, '✦');
+    Library:AddToRegistry(WatermarkIcon, {
+        TextColor3 = function()
+            if Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern' then
+                return Library.AccentColor
+            end
+            return Library.FontColor
+        end
     });
     local WatermarkLabel = Library:CreateLabel({
         Position = UDim2.new(0, 5, 0, 0);
         Size = UDim2.new(1, -4, 1, 0);
         TextSize = Library.FontSize;
         TextXAlignment = Enum.TextXAlignment.Left;
-        ZIndex = 203;
+        TextTruncate = Enum.TextTruncate.AtEnd;
+        ZIndex = 204;
         Parent = InnerFrame;
     });
     Library.Watermark = WatermarkOuter;
     Library.WatermarkText = WatermarkLabel;
+    Library.WatermarkInner = WatermarkInner;
+    Library.WatermarkStroke = WatermarkStroke;
+    Library.WatermarkInnerFrame = InnerFrame;
+    Library.WatermarkIcon = WatermarkIcon;
     Library:MakeDraggable(Library.Watermark);
 
     local KeybindOuter = Library:Create('Frame', {
@@ -14232,7 +14595,12 @@ do
         Parent = KeybindOuter;
     });
     Library:AddToRegistry(KeybindInner, {
-        BackgroundColor3 = 'MainColor';
+        BackgroundColor3 = function()
+            if Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern' then
+                return GetRoleColor('GroupboxColor')
+            end
+            return Library.MainColor
+        end;
         BorderColor3 = 'OutlineColor';
     }, true);
     local ColorFrame = Library:Create('Frame', {
@@ -14245,6 +14613,17 @@ do
     Library:AddToRegistry(ColorFrame, {
         BackgroundColor3 = 'AccentColor';
     }, true);
+    local KeybindIcon = Library:CreateIcon('keyboard', {
+        Position = UDim2.new(0, 8, 0, 0.5);
+        AnchorPoint = Vector2.new(0, 0.5);
+        Size = UDim2.fromOffset(12, 12);
+        Visible = false;
+        ZIndex = 104;
+        Parent = KeybindInner;
+    }, '⌨');
+    Library:AddToRegistry(KeybindIcon, {
+        TextColor3 = 'FontColor';
+    });
     local KeybindLabel = Library:CreateLabel({
         Size = UDim2.new(1, 0, 0, 20);
         Position = UDim2.fromOffset(5, 2),
@@ -14253,6 +14632,22 @@ do
         Text = 'Keybinds';
         ZIndex = 104;
         Parent = KeybindInner;
+    });
+    local KeybindCountLabel = Library:CreateLabel({
+        Position = UDim2.new(1, -58, 0, 0);
+        Size = UDim2.new(0, 50, 0, 28);
+        Text = '[0 / 0]';
+        TextSize = 10;
+        TextXAlignment = Enum.TextXAlignment.Right;
+        TextYAlignment = Enum.TextYAlignment.Center;
+        Visible = false;
+        ZIndex = 104;
+        Parent = KeybindInner;
+    });
+    Library:AddToRegistry(KeybindCountLabel, {
+        TextColor3 = function()
+            return Library.FontColor:Lerp(Library.BackgroundColor, 0.35)
+        end
     });
     local KeybindContainer = Library:Create('Frame', {
         BackgroundTransparency = 1;
@@ -14266,14 +14661,149 @@ do
         SortOrder = Enum.SortOrder.LayoutOrder;
         Parent = KeybindContainer;
     });
-    Library:Create('UIPadding', {
+    local KeybindPadding = Library:Create('UIPadding', {
         PaddingLeft = UDim.new(0, 5),
         Parent = KeybindContainer,
     })
+    local KeybindEmpty = Library:CreateLabel({
+        Size = UDim2.new(1, 0, 0, 20);
+        Text = 'No keybinds assigned';
+        TextSize = 10;
+        TextXAlignment = Enum.TextXAlignment.Left;
+        Visible = false;
+        ZIndex = 104;
+        Parent = KeybindContainer;
+    });
+    Library:AddToRegistry(KeybindEmpty, {
+        TextColor3 = function()
+            return Library.FontColor:Lerp(Library.BackgroundColor, 0.45)
+        end
+    });
 
     Library.KeybindFrame = KeybindOuter;
+    Library.KeybindInner = KeybindInner;
     Library.KeybindContainer = KeybindContainer;
+    Library.KeybindLabel = KeybindLabel;
+    Library.KeybindIcon = KeybindIcon;
+    Library.KeybindCountLabel = KeybindCountLabel;
+    Library.KeybindEmpty = KeybindEmpty;
+    Library.KeybindColorFrame = ColorFrame
+    Library.KeybindPadding = KeybindPadding
     Library:MakeDraggable(KeybindOuter);
+
+    function Library:FitWatermark()
+        if Library.Unloaded or not Library.Watermark or not Library.WatermarkText then
+            return
+        end
+        local Label = Library.WatermarkText
+        local Text = tostring(Label.Text or '')
+        local X, Y = Library:GetTextBounds(Text, Label.Font, Label.TextSize)
+        local Modern = Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern'
+        local ShowIcon = Modern and Library.WatermarkIcon and Library.WatermarkIcon.Visible and Text ~= ''
+        local Width = X + (ShowIcon and 34 or 15)
+        local Height = (Y * 1.5) + 3
+        if Modern then
+            Width = math.max(Width, 46)
+            Height = math.max(Height, 24)
+        end
+        Library.Watermark.Size = UDim2.new(0, Width, 0, Height)
+    end
+
+    function Library:ApplySystemWidgetStyles()
+        local ModernWatermark = Library:GetSkinOption('WatermarkStyle', 'Default') == 'Modern'
+        local ModernKeybinds = Library:GetSkinOption('KeybindStyle', 'Default') == 'Modern'
+        local Label = Library.WatermarkText
+        if ModernWatermark then
+            Library:SetCorner(WatermarkOuter, 7)
+            Library:SetCorner(WatermarkInner, 7)
+            Library:SetCorner(InnerFrame, 6)
+            WatermarkStroke.Thickness = 1
+            WatermarkStroke.Color = GetRoleColor('SidebarDividerColor')
+            WatermarkIcon.Visible = true
+            Label.Position = UDim2.new(0, 26, 0, 0)
+            Label.Size = UDim2.new(1, -30, 1, 0)
+            Label.Font = ResolveFont('GothamBold')
+            Label.TextSize = 10
+            Label.TextXAlignment = Enum.TextXAlignment.Left
+        else
+            Library:SetCorner(WatermarkOuter, 0)
+            Library:SetCorner(WatermarkInner, 0)
+            Library:SetCorner(InnerFrame, 0)
+            WatermarkStroke.Thickness = 0.5
+            WatermarkStroke.Color = Library.AccentColor
+            WatermarkIcon.Visible = false
+            Label.Position = UDim2.new(0, 5, 0, 0)
+            Label.Size = UDim2.new(1, -4, 1, 0)
+            Label.Font = Library.Font
+            Label.TextSize = Library.FontSize
+            Label.TextXAlignment = Enum.TextXAlignment.Left
+        end
+        Library:FitWatermark()
+
+        if ModernKeybinds then
+            Library:SetCorner(KeybindOuter, 8)
+            Library:SetCorner(KeybindInner, 8)
+            Library:SetCorner(ColorFrame, 4)
+            ColorFrame.Visible = false
+            KeybindIcon.Visible = true
+            KeybindLabel.Text = 'KEYBINDS'
+            KeybindLabel.Position = UDim2.new(0, 26, 0, 0)
+            KeybindLabel.Size = UDim2.new(1, -86, 0, 28)
+            KeybindLabel.Font = ResolveFont('GothamBold')
+            KeybindLabel.TextSize = 11
+            KeybindLabel.TextYAlignment = Enum.TextYAlignment.Center
+            KeybindCountLabel.Visible = true
+            KeybindContainer.Position = UDim2.new(0, 0, 0, 28)
+            KeybindContainer.Size = UDim2.new(1, 0, 1, -32)
+            KeybindPadding.PaddingLeft = UDim.new(0, 8)
+            KeybindPadding.PaddingRight = UDim.new(0, 8)
+            KeybindPadding.PaddingTop = UDim.new(0, 2)
+            KeybindPadding.PaddingBottom = UDim.new(0, 4)
+            KeybindEmpty.Size = UDim2.new(1, 0, 0, 20)
+            KeybindEmpty.Visible = true
+            local HasVisibleUI = false
+            for _, KeyPicker in ipairs(Library.KeyPickerList or {}) do
+                if not KeyPicker.NoUI then
+                    HasVisibleUI = true
+                    break
+                end
+            end
+            if not HasVisibleUI then
+                KeybindCountLabel.Text = '[0 / 0]'
+                KeybindOuter.Size = UDim2.new(0, 200, 0, 54)
+            end
+        else
+            Library:SetCorner(KeybindOuter, 0)
+            Library:SetCorner(KeybindInner, 0)
+            Library:SetCorner(ColorFrame, 0)
+            ColorFrame.Visible = true
+            KeybindIcon.Visible = false
+            KeybindLabel.Text = 'Keybinds'
+            KeybindLabel.Position = UDim2.fromOffset(5, 2)
+            KeybindLabel.Size = UDim2.new(1, 0, 0, 20)
+            KeybindLabel.Font = Library.Font
+            KeybindLabel.TextSize = Library.FontSize
+            KeybindLabel.TextYAlignment = Enum.TextYAlignment.Center
+            KeybindCountLabel.Visible = false
+            KeybindContainer.Position = UDim2.new(0, 0, 0, 20)
+            KeybindContainer.Size = UDim2.new(1, 0, 1, -20)
+            KeybindPadding.PaddingLeft = UDim.new(0, 5)
+            KeybindPadding.PaddingRight = UDim.new(0, 0)
+            KeybindPadding.PaddingTop = UDim.new(0, 0)
+            KeybindPadding.PaddingBottom = UDim.new(0, 0)
+            KeybindEmpty.Visible = false
+            local HasVisibleUI = false
+            for _, KeyPicker in ipairs(Library.KeyPickerList or {}) do
+                if not KeyPicker.NoUI then
+                    HasVisibleUI = true
+                    break
+                end
+            end
+            if not HasVisibleUI then
+                KeybindOuter.Size = UDim2.new(0, 210, 0, 23)
+            end
+        end
+    end
 end;
 
 function Library:CreateSection(Config)
@@ -15676,6 +16206,9 @@ function Library:RefreshKeybinds()
             pcall(function() kp:Update() end)
         end
     end
+    if #Library.KeyPickerList == 0 and Library.KeybindCountLabel then
+        Library.KeybindCountLabel.Text = '[0 / 0]'
+    end
 end
 
 function Library:SetWatermarkVisibility(Bool)
@@ -15719,15 +16252,18 @@ function Library:SetWatermark(Text)
         return
     end
 
-    local X, Y = Library:GetTextBounds(Text, Library.Font, Library.FontSize);
-    Library.Watermark.Size = UDim2.new(0, X + 15, 0, (Y * 1.5) + 3);
+        Library.WatermarkText.Text = Text;
+    if Library.FitWatermark then
+        Library:FitWatermark()
+    else
+        local X, Y = Library:GetTextBounds(Text, Library.Font, Library.FontSize);
+        Library.Watermark.Size = UDim2.new(0, X + 15, 0, (Y * 1.5) + 3);
+    end
 
     if not Library.WatermarkShown then
         Library.WatermarkShown = true
         Library:SetWatermarkVisibility(true)
     end
-
-    Library.WatermarkText.Text = Text;
 end;
 function Library:SetNotificationSoundVolume(Value)
     Library.NotificationSoundVolume = math.clamp(tonumber(Value) or 0.25, 0, 1)
@@ -15793,9 +16329,14 @@ function Library:Notify(Text, Time)
     local barSide = cfg.BarSide   or 'Left'    
     local align   = cfg.Alignment or 'Left'    
     local transparency = math.clamp(tonumber(cfg.Transparency) or 0, 0, 1)
+    local ModernNotify = Library:GetSkinOption('NotificationStyle', 'Default') == 'Modern'
 
     local XSize, YSize = Library:GetTextBounds(Text, Library.Font, Library.FontSize)
-    YSize = YSize + 7
+    if ModernNotify then
+        YSize = math.max(YSize + 12, 28)
+    else
+        YSize = YSize + 7
+    end
 
     local BAR_THIN  = 3   
     local BAR_THICK = 3   
@@ -15830,16 +16371,31 @@ function Library:Notify(Text, Time)
         ZIndex = 100;
         Parent = Library.NotificationArea;
     });
+    local NotifyScale = Library:Create('UIScale', {
+        Scale = 1;
+        Parent = NotifyOuter;
+    });
+    if ModernNotify then
+        Library:SetCorner(NotifyOuter, 6)
+    end
     local NotifyInner = Library:Create('Frame', {
-        BackgroundColor3 = Library.MainColor;
+        BackgroundColor3 = ModernNotify and GetRoleColor('GroupboxColor') or Library.MainColor;
         BackgroundTransparency = transparency;
         BorderSizePixel = 0;
         Size = UDim2.new(1, 0, 1, 0);
         ZIndex = 101;
         Parent = NotifyOuter;
     });
+    if ModernNotify then
+        Library:SetCorner(NotifyInner, 6)
+    end
     Library:AddToRegistry(NotifyInner, {
-        BackgroundColor3 = 'MainColor';
+        BackgroundColor3 = function()
+            if Library:GetSkinOption('NotificationStyle', 'Default') == 'Modern' then
+                return GetRoleColor('GroupboxColor')
+            end
+            return Library.MainColor
+        end;
         BorderColor3 = 'OutlineColor';
     }, true);
     local InnerFrame = Library:Create('Frame', {
@@ -15847,7 +16403,7 @@ function Library:Notify(Text, Time)
         BorderSizePixel = 0;
         Position = UDim2.new(0, innerPosX, 0, innerPosY);
         Size     = UDim2.new(1, innerSizeW, 1, innerSizeH);
-        BackgroundTransparency = transparency;
+        BackgroundTransparency = ModernNotify and 1 or transparency;
         ZIndex = 102;
         Parent = NotifyInner;
     });
@@ -15857,6 +16413,7 @@ function Library:Notify(Text, Time)
             ColorSequenceKeypoint.new(1, Library.MainColor),
         });
         Rotation = -90;
+        Enabled = not ModernNotify;
         Parent = InnerFrame;
     });
     Library:AddToRegistry(Gradient, {
@@ -15867,6 +16424,10 @@ function Library:Notify(Text, Time)
             });
         end
     });
+    if ModernNotify then
+        labelPosX = 12
+        labelSizeW = -20
+    end
     local NotifyLabel = Library:CreateLabel({
         Position = UDim2.new(0, labelPosX, 0, 0);
         Size     = UDim2.new(1, labelSizeW, 1, 0);
@@ -15874,7 +16435,7 @@ function Library:Notify(Text, Time)
         TextXAlignment = (align == 'Center')
             and Enum.TextXAlignment.Center
             or  Enum.TextXAlignment.Left;
-        TextSize = Library.FontSize;
+        TextSize = ModernNotify and math.max(Library.FontSize - 1, 9) or Library.FontSize;
         TextTransparency = transparency;
         ZIndex   = 103;
         Parent   = InnerFrame;
@@ -15903,12 +16464,19 @@ function Library:Notify(Text, Time)
     Library:AddToRegistry(AccentBar, {
         BackgroundColor3 = 'AccentColor';
     }, true);
+    if ModernNotify then
+        Library:SetCorner(AccentBar, 2)
+    end
     local barExtra = (barSide == 'Left' or barSide == 'Right') and BAR_THIN or 0
     local minWidth = math.max(tonumber(cfg.MinWidth) or 120, 1)
     local maxWidth = math.max(tonumber(cfg.MaxWidth) or 420, minWidth)
     local fixedWidth = tonumber(cfg.Width)
     local finalWidth = fixedWidth and math.max(fixedWidth, minWidth)
-        or math.ceil(math.clamp(XSize + 12 + barExtra, minWidth, maxWidth))
+        or math.ceil(math.clamp(XSize + (ModernNotify and 24 or 12) + barExtra, minWidth, maxWidth))
+    if ModernNotify and Library.AnimationsEnabled() then
+        NotifyScale.Scale = 0.96
+        Library:Tween(NotifyScale, Library:GetAnimationDuration(0.2), { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    end
     pcall(NotifyOuter.TweenSize, NotifyOuter,
         UDim2.new(0, finalWidth, 0, YSize), 'Out', 'Quad', 0.4, true);
     Library:Delay(Time or 5, function()
@@ -16045,6 +16613,11 @@ function Library:CreateWindow(...)
         ZIndex = 1;
         Parent = ScreenGui;
     });
+    local WindowScale = Library:Create('UIScale', {
+        Name = 'WindowScale';
+        Scale = 1;
+        Parent = Outer;
+    })
     Library:MakeDraggable(Outer, 25, true);
 
     Library.MainFrame = Outer
@@ -17805,7 +18378,12 @@ function Library:CreateWindow(...)
             if Data then
                 Data.Properties.BackgroundColor3 = Value
             end
-            TabButton.BackgroundColor3 = ResolveTabColor(Value) or Library.BackgroundColor
+            local TargetBackground = ResolveTabColor(Value) or Library.BackgroundColor
+            if Library.AnimationsEnabled() then
+                Library:Tween(TabButton, Library:GetAnimationDuration(0.16), { BackgroundColor3 = TargetBackground }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            else
+                TabButton.BackgroundColor3 = TargetBackground
+            end
             TabButton.BackgroundTransparency = Transparency
             local Indicator = Tab.Indicator
             if Indicator then
@@ -17835,7 +18413,12 @@ function Library:CreateWindow(...)
                     return ResolveSkinColor(C, Library.FontColor)
                 end
             end
-            TabButtonLabel.TextColor3 = ResolveSkinColor(Active and Library:GetSkinOption('TabTextActiveColor') or Library:GetSkinOption('TabTextInactiveColor'), Library.FontColor)
+            local TargetLabelColor = ResolveSkinColor(Active and Library:GetSkinOption('TabTextActiveColor') or Library:GetSkinOption('TabTextInactiveColor'), Library.FontColor)
+            if Library.AnimationsEnabled() then
+                Library:Tween(TabButtonLabel, Library:GetAnimationDuration(0.16), { TextColor3 = TargetLabelColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            else
+                TabButtonLabel.TextColor3 = TargetLabelColor
+            end
             if Tab.IconObject then
                 Tab.IconObject.Position = UDim2.new(0, Sidebar and 10 or 4, 0.5, 0)
                 local IconData = Library.RegistryMap[Tab.IconObject]
@@ -17845,7 +18428,12 @@ function Library:CreateWindow(...)
                         return ResolveSkinColor(C, Library.FontColor)
                     end
                 end
-                Tab.IconObject.TextColor3 = ResolveSkinColor(Active and Library:GetSkinOption('TabIconActiveColor') or Library:GetSkinOption('TabIconInactiveColor'), Library.FontColor)
+                local TargetIconColor = ResolveSkinColor(Active and Library:GetSkinOption('TabIconActiveColor') or Library:GetSkinOption('TabIconInactiveColor'), Library.FontColor)
+                if Library.AnimationsEnabled() then
+                    Library:Tween(Tab.IconObject, Library:GetAnimationDuration(0.16), { TextColor3 = TargetIconColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                else
+                    Tab.IconObject.TextColor3 = TargetIconColor
+                end
             end
         end
 
@@ -17996,6 +18584,11 @@ function Library:CreateWindow(...)
             ZIndex = 2;
             Parent = TabContainer;
         });
+        local TabFrameScale = Library:Create('UIScale', {
+            Name = 'TabFrameScale';
+            Scale = 1;
+            Parent = TabFrame;
+        });
         local LeftSide = Library:Create('ScrollingFrame', {
             BackgroundTransparency = 1;
             BorderSizePixel = 0;
@@ -18087,6 +18680,16 @@ function Library:CreateWindow(...)
             Window.ActiveTab = Tab;
             ApplyTabVisual();
             TabFrame.Visible = true;
+            if Library.AnimationsEnabled() then
+                local Duration = Library:GetAnimationDuration(0.22)
+                TabFrame.Position = UDim2.new(0, 0, 0, 8)
+                TabFrameScale.Scale = 0.985
+                Library:Tween(TabFrame, Duration, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+                Library:Tween(TabFrameScale, Duration, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+            else
+                TabFrame.Position = UDim2.new(0, 0, 0, 0)
+                TabFrameScale.Scale = 1
+            end
             UpdateActiveTabHeader(Tab);
             Library:ScrollIntoView(TabBarInner, TabButton)
         end;
@@ -18865,6 +19468,60 @@ function Library:CreateWindow(...)
         Modal = false;
         Parent = ScreenGui;
     });
+    local WindowToggleToken = 0
+    local function ResetWindowAnimationPosition()
+        if Window.AnimBasePosition then
+            Outer.Position = Window.AnimBasePosition
+            Window.AnimBasePosition = nil
+        end
+        WindowScale.Scale = 1
+    end
+    local function PlayWindowShowAnimation()
+        WindowToggleToken = WindowToggleToken + 1
+        local Token = WindowToggleToken
+        local Animated = Library.AnimationsEnabled()
+        if not Animated then
+            ResetWindowAnimationPosition()
+            return
+        end
+        local Base = Window.AnimBasePosition or Outer.Position
+        Window.AnimBasePosition = Base
+        WindowScale.Scale = 0.94
+        Outer.Position = UDim2.new(Base.X.Scale, Base.X.Offset, Base.Y.Scale, Base.Y.Offset + 10)
+        local Duration = Library:GetAnimationDuration(0.24)
+        Library:Tween(WindowScale, Duration, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        Library:Tween(Outer, Duration, { Position = Base }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        task.delay(Duration, function()
+            if WindowToggleToken == Token and Library.Toggled then
+                Outer.Position = Base
+                WindowScale.Scale = 1
+                Window.AnimBasePosition = nil
+            end
+        end)
+    end
+    local function PlayWindowHideAnimation()
+        WindowToggleToken = WindowToggleToken + 1
+        local Token = WindowToggleToken
+        local Animated = Library.AnimationsEnabled()
+        if not Animated then
+            ResetWindowAnimationPosition()
+            Outer.Visible = false
+            return
+        end
+        local Base = Window.AnimBasePosition or Outer.Position
+        Window.AnimBasePosition = Base
+        local Duration = Library:GetAnimationDuration(0.16)
+        Library:Tween(WindowScale, Duration, { Scale = 0.95 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        Library:Tween(Outer, Duration, { Position = UDim2.new(Base.X.Scale, Base.X.Offset, Base.Y.Scale, Base.Y.Offset + 6) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        task.delay(Duration, function()
+            if WindowToggleToken == Token and not Library.Toggled then
+                Outer.Visible = false
+                Outer.Position = Base
+                Window.AnimBasePosition = nil
+                WindowScale.Scale = 1
+            end
+        end)
+    end
     function Library:Toggle()
         if Library.Unloaded then
             return
@@ -18872,9 +19529,12 @@ function Library:CreateWindow(...)
 
         Library.Toggled = not Library.Toggled;
         ModalElement.Modal = Library.Toggled;
-        Outer.Visible = Library.Toggled;
-        if not Library.Toggled then
+        if Library.Toggled then
+            Outer.Visible = true
+            PlayWindowShowAnimation()
+        else
             Library:CloseOpenedFrames()
+            PlayWindowHideAnimation()
         end
         if Library.Toggled and Library.UseCustomCursor ~= false and Library.ShowCustomCursor ~= false then
             task.spawn(function()
@@ -18917,7 +19577,20 @@ function Library:CreateWindow(...)
         if Library.UseBlur then
             if Library.Toggled then
                 Library.BlurEffect.Enabled = true
-                Library.BlurEffect.Size = Library.BlurSize
+                if Library.AnimationsEnabled() then
+                    Library.BlurEffect.Size = 0
+                    Library:Tween(Library.BlurEffect, Library:GetAnimationDuration(0.24), { Size = Library.BlurSize }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                else
+                    Library.BlurEffect.Size = Library.BlurSize
+                end
+            elseif Library.AnimationsEnabled() then
+                Library:Tween(Library.BlurEffect, Library:GetAnimationDuration(0.18), { Size = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+                task.delay(Library:GetAnimationDuration(0.18), function()
+                    if not Library.Toggled then
+                        Library.BlurEffect.Enabled = false
+                        Library.BlurEffect.Size = 0
+                    end
+                end)
             else
                 Library.BlurEffect.Size = 0
                 Library.BlurEffect.Enabled = false
@@ -19407,13 +20080,22 @@ if InputService.TouchEnabled then
             Button.Outer.Position = UDim2.fromOffset(Saved.X, Saved.Y)
         end
 
+        local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
+        local Radius = Modern and 8 or Library.CornerRadius
+        Library:SetCorner(Button.Outer, Radius)
+        Library:SetCorner(Button.Accent, Radius)
+        Library:SetCorner(Button.Inner, Modern and 7 or Library.CornerRadius)
         Button.Outer.BackgroundTransparency = Transparency
         Button.Accent.BackgroundTransparency = Transparency
         Button.Inner.BackgroundTransparency = Transparency
-        Button.Gradient.BackgroundTransparency = Transparency
+        Button.Gradient.BackgroundTransparency = Modern and 1 or Transparency
         Button.Btn.TextTransparency = Transparency
-        Button.Btn.TextSize = math.max(Library.FontSize - 1, 8)
-        Button.Btn.Font = Library.Font
+        Button.Btn.TextSize = Modern and math.max(Library.FontSize - 1, 9) or math.max(Library.FontSize - 1, 8)
+        if Modern then
+            Button.Btn.Font = ResolveFont('GothamBold')
+        else
+            Button.Btn.Font = Library.Font
+        end
         Button.Accent.BackgroundColor3 = Library.AccentColor
     end
 
@@ -19454,7 +20136,12 @@ if InputService.TouchEnabled then
             ZIndex = 302,
             Parent = Accent,
         })
-        Library:AddToRegistry(Inner, { BackgroundColor3 = function() return Library:GetDarkerColor(Library.MainColor) end })
+        Library:AddToRegistry(Inner, { BackgroundColor3 = function()
+            if Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern' then
+                return GetRoleColor('GroupboxColor')
+            end
+            return Library:GetDarkerColor(Library.MainColor)
+        end })
 
         local Gradient = Library:Create('Frame', {
             Name = Name .. 'Gradient',
