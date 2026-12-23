@@ -1486,8 +1486,6 @@ Library:RegisterSkin('Modern', {
     ShowMapName = false;
     BrandPosition = 'Sidebar';
     BrandTitle = true;
-    BrandIcon = 'sparkle';
-    BrandFallback = '✦';
     BrandColor = 'FontColor';
     BrandIconColor = 'FontColor';
     BrandSize = 14;
@@ -7905,6 +7903,7 @@ do
 
         local MAX_DROPDOWN_ITEMS = Info.MaxVisibleDropdownItems or 8;
         local SearchOffset = Info.Searchable and 24 or 0;
+        local LastListHeight = nil;
         local ListOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
@@ -7917,11 +7916,14 @@ do
         end;
 
         local function RecalculateListSize(YSize)
+            if YSize then
+                LastListHeight = YSize
+            end
             local Width = DropdownOuter.AbsoluteSize.X
             if not Width or Width <= 0 then
                 Width = DropdownOuter.Size.X.Offset
             end
-            ListOuter.Size = UDim2.fromOffset(Width, YSize or (MAX_DROPDOWN_ITEMS * 20 + SearchOffset + 2))
+            ListOuter.Size = UDim2.fromOffset(Width, LastListHeight or (SearchOffset + 2))
         end;
         RecalculateListPosition();
         RecalculateListSize();
