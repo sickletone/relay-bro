@@ -15038,6 +15038,14 @@ do
         for Key, Value in next, Data do
             Info[Key] = Value
         end
+        if Info.User == nil then
+            local Ok, Player = pcall(function()
+                return game:GetService('Players').LocalPlayer
+            end)
+            if Ok and Player then
+                Info.User = Player.Name
+            end
+        end
         Library.WatermarkInfo = Info
         if type(Info.Title) == 'string' and Info.Title ~= '' then
             Library.WatermarkText.Text = Info.Title

@@ -1122,7 +1122,7 @@ Library:SetWatermarkVisibility(true)
 -- Structured watermark: title, version badge, user, verified badge, live clock and date.
 -- On Default, only the title is shown in the classic style.
 Library:SetWatermark("Example menu", {
-	Version = "v2.0.3",
+	Version = "1.0.0",
 	User = game:GetService("Players").LocalPlayer.Name,
 	Verified = true,
 	ShowClock = true,
