@@ -43,6 +43,7 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- Skin header keys: ActiveTabHeader ("TopBar" or "Content"), ActiveTabHeaderUppercase, ActiveTabHeaderAlign ("Center" or "Left"), ActiveTabHeaderInset, ActiveTabHeaderFont, ActiveTabHeaderColor, ActiveTabHeaderIconColor, SearchPosition ("TopBar" or "Sidebar"), SearchPlaceholder, SearchBackgroundColor, TopSearchWidth, TopSearchHeight, TopSearchRight, TopSearchCornerRadius, ContentHeaderInset, ContentHeaderHeight, ContentHeaderCornerRadius.
 -- Skin icon and label keys: TabIcons ({ Combat = { "crosshair", "◎" } }), GroupboxIcons, TabUppercase, GroupboxUppercase, GroupboxAccent ("Top", "Header", "Divider", "AccentFade" or "None"), GroupboxPadding, GroupboxGap, GroupboxCornerRadius, GroupboxTitleSize, GroupboxTitleFont, GroupboxIconColor. Unmatched tabs and groupboxes use the __default entry of TabIcons and GroupboxIcons.
 -- Skin control keys: ToggleStyle ("Default", "Checkbox" or "Switch"), ToggleCornerRadius, ToggleOffColor, ToggleKnobColor, ToggleKnobOnColor, CheckmarkColor, DropdownStyle ("Default" or "Inline"), SliderStyle ("Default" or "Slim"), SliderTrackHeight, SliderTrackColor, SliderKnob, SliderKnobColor, SliderKnobSize, SliderValueBadge, SliderValueBadgeColor, SliderValueColor, Animations, AnimationSpeed, AnimationStyle, WireframeDrag, ComponentStyle, ButtonCornerRadius, InputCornerRadius, KeyPickerCornerRadius, ColorSwatchSize, WatermarkStyle, KeybindStyle, NotificationStyle.
+-- Reorderable dropdown: LeftGroupBox:AddReorderableDropdown("MyOrder", { Text = "Options", Icon = "list", IconFallback = "≡", Options = { "A", "B", { Value = "C", Label = "Charlie", Indicator = "NEW" } }, Expanded = true }). See the Components tab demo and REFERENCE.md for all option keys and methods.
 -- Skin tab color keys: TabIndicator, TabIndicatorSide ("Top" or "Bottom"), TabTextActiveColor, TabTextInactiveColor, TabIconActiveColor, TabIconInactiveColor.
 -- Window chrome handles: Window.Chrome.TopBrand, TopBrandIcon, TopBrandLabel, SidebarHeader, SidebarBrand, SidebarBrandIcon, SidebarBrandLabel, SidebarSearch, SidebarSearchInput, SidebarProfile, SidebarProfileDivider, SidebarProfileAvatar, SidebarProfileImage, SidebarProfileName, SidebarProfileBadge, SidebarProfileTag, TopSearch, TopSearchInput, TopTabHeader, TopTabHeaderIcon, TopTabHeaderLabel, ContentHeader, ContentHeaderIcon, ContentHeaderLabel, HeaderDivider.
 -- Window search filter: Window:SetTabFilter(Text), Window:GetTabFilter(). The search matches tab names, groupbox titles and control labels, opens the first matching tab, filters groupboxes in that tab, and keeps all tabs visible when nothing matches. Clearing the search restores the previous tab. Window chrome refresh: Window:ApplyChrome().
@@ -115,6 +116,7 @@ Library.NotifySide = "Left" -- Changes the side of the notifications globaly (Le
 -- LeftGroupBox:AddToggle("MyToggle", { Text = "Enabled", Icon = "check", IconFallback = "✓", IconSize = 13 })
 -- LeftGroupBox:AddSlider("MySlider", { Text = "Volume", Icon = "volume-2", IconFallback = "♪", Default = 50, Min = 0, Max = 100, Rounding = 0 })
 -- LeftGroupBox:AddDropdown("MyDropdown", { Text = "Mode", Icon = "list", IconFallback = "≡", Values = { "A", "B" }, Default = "A" })
+-- LeftGroupBox:AddReorderableDropdown("MyOrder", { Text = "Options", Expanded = true, Options = { "A", "B", { Value = "C", Label = "Charlie", Icon = "star", IconFallback = "★", Indicator = "NEW" } } })
 -- LeftGroupBox:AddInput("MyInput", { Text = "Name", Icon = "user", IconFallback = "👤" })
 -- Labels, segmented controls, radio controls, range sliders, progress bars, text areas, key-value lists, tables, badges and images accept the same keys and methods.
 -- Toggle:AddKeyPicker("Keys", { Text = "Bind", Default = "F", Icon = "keyboard", IconFallback = "⌨" })
@@ -1472,6 +1474,52 @@ CompRight:AddImage("DemoImage", {
 	Height = 80,
 	Caption = "Image component",
 })
+
+-- Reorderable dropdown: a collapsible options list. Click the header to expand or collapse it.
+-- Each option has an up arrow and a down arrow. Arrows are disabled at the top and bottom of the list.
+-- Options accept plain values or tables: { Value, Label, Icon, IconFallback, IconColor, Indicator, Badge, Tooltip }.
+-- Label (or Text / Name) sets the shown text. Value is the value returned in the order list. The label is the value when Value is omitted.
+-- Indicator accepts a Color3 (dot), a string (badge text) or a table: { Text, Icon, IconFallback, Color, BackgroundColor, TextColor, IconColor, CornerRadius, Size }.
+-- Badge is a shortcut for Indicator = { Text = Badge }. IndicatorColor adds a dot when Indicator is not set.
+-- Sections group options under section titles: Sections = { { Name = "First", Values = { ... } } } or Options entries like { Name = "First", Options = { ... } }.
+-- Up and down moves stay inside each section. A section uses the same arrow rules as a flat list.
+-- Info keys: Options (or Values), Sections, Text (or Title), Icon, IconFallback, IconColor, IconSize, Tooltip, Expanded (or DefaultExpanded / Open), Default (or Order) for the starting order, MaxVisibleOptions (default 8) or MaxHeight, BlankSize, Callback(Order, Component).
+-- Component methods: GetOrder(), GetOptions(), GetSections(), SetOrder(Order), MoveUp(Value), MoveDown(Value), Move(Value, Delta), SetOptions(Options, Sections), SetSections(Sections).
+-- Callback and order methods: OnReordered(Func) (alias OnChanged), GetValue(), SetValue(Order). Callback gets the current order list and the component.
+-- Expand methods: Expand(Instant), Collapse(Instant), Toggle(), ToggleExpanded(Instant), SetExpanded(Bool, Instant), IsExpanded(), Open(Instant), Close(Instant).
+-- Reorder, expand and collapse animations follow the skin, tokens and the component animation config (SetAnimation / GetAnimation).
+-- Each instance keeps its own order, sections and expanded state.
+CompRight:AddReorderableDropdown("DemoReorder", {
+	Text = "Options",
+	Icon = "list",
+	IconFallback = "≡",
+	Expanded = true,
+	Options = {
+		{ Value = "speed", Label = "Speed", Icon = "star", IconFallback = "★", Indicator = { Text = "High", BackgroundColor = Color3.fromRGB(255, 120, 120) } },
+		{ Value = "range", Label = "Range", Indicator = Color3.fromRGB(120, 200, 255) },
+		{ Value = "stealth", Label = "Stealth", Badge = "NEW" },
+		{ Value = "team", Label = "Team only", Tooltip = "Only targets the enemy team", Indicator = { Icon = "users", IconFallback = "◍" } },
+	},
+	Callback = function(Order, Component)
+		print("[cb] Reorderable order:", table.concat(Order, ", "))
+	end,
+})
+
+Options.DemoReorder:OnReordered(function(Order)
+	print("[cb] Reorderable changed:", table.concat(Order, ", "))
+end)
+
+CompRight:AddReorderableDropdown("DemoSectionedReorder", {
+	Text = "Sections",
+	Options = {
+		{ Name = "Priority", Values = { "Aimbot", "Silent aim", "Triggerbot" } },
+		{ Name = "Extras", Values = { "FOV circle", "Snapline", "Boxes" } },
+	},
+	MaxVisibleOptions = 6,
+})
+
+Options.DemoSectionedReorder:MoveUp("Snapline")
+print("Current reorderable order:", table.concat(Options.DemoSectionedReorder:GetOrder(), ", "))
 
 -- Movable and connectable sections (floating groupbox-style panels).
 -- Drag a section by its title bar. Drag a connected section to move the whole group.

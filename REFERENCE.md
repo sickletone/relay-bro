@@ -289,6 +289,99 @@ Both icon maps fall back to the `__default` entry for unmatched names.
 | `Name` | string | Optional label |
 | `Extends`, `Base` | string or table | Base skin to inherit in `RegisterSkin` |
 
+## Reorderable dropdown
+
+A collapsible option list with up and down arrows. Click the header to expand or collapse it. Arrows turn off at the top and bottom of each list.
+
+```lua
+local Order = Groupbox:AddReorderableDropdown("Priority", {
+    Text = "Options",
+    Icon = "list",
+    IconFallback = "≡",
+    Expanded = true,
+    Options = {
+        "Option 1",
+        { Value = "option2", Label = "Option 2", Icon = "star", IconFallback = "★", Indicator = Color3.fromRGB(120, 200, 255) },
+        { Value = "option3", Label = "Option 3", Badge = "NEW" },
+    },
+    Callback = function(Order, Component)
+        print(Order)
+    end,
+})
+
+Order:OnReordered(function(Order)
+    print("New order:", table.concat(Order, ", "))
+end)
+```
+
+Info keys:
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `Options` (`Values` alias) | table | Plain values or option tables. Section entries `{ Name, Options }` work here too. |
+| `Sections` | table | List of `{ Name, Values }` or `{ Name, Options }` groups. |
+| `Text` (`Title` alias) | string | Header label. Default `"Options"`. |
+| `Icon`, `IconFallback`, `IconColor`, `IconSize` | icon keys | Header icon. Uses the icon library. |
+| `Tooltip` | string | Header tooltip. |
+| `Expanded` (`DefaultExpanded`, `Open` aliases) | boolean | Start expanded. Default `false`. |
+| `Default` (`Order` alias) | table | Starting order as a list of option values. |
+| `MaxVisibleOptions` | number | Rows shown before scrolling. Default `8`. |
+| `MaxHeight` | number | Body height limit in pixels. Overrides `MaxVisibleOptions`. |
+| `Callback` | function | Runs on reorder with `(Order, Component)`. |
+| `BlankSize` | number | Space below the component. Default `5`. |
+| `Animations`, `AnimationSpeed`, `AnimationStyle`, `Animation` | animation keys | Same as every component. |
+
+Option keys:
+
+| Key | Type | Notes |
+| --- | --- | --- |
+| `Value` | any | Returned in the order list. Defaults to the label. |
+| `Label` (`Text`, `Name` aliases) | string | Shown text. Defaults to `tostring(Value)`. |
+| `Icon`, `IconFallback`, `IconColor` | icon keys | Icon at the start of the row. |
+| `Indicator` | Color3, string or table | Color3 draws a dot. A string draws a badge. A table accepts `Text`, `Icon`, `IconFallback`, `Color`, `BackgroundColor`, `TextColor`, `IconColor`, `CornerRadius` and `Size`. |
+| `Badge` | string | Shortcut for `Indicator = { Text = Badge }`. |
+| `IndicatorColor` | Color3 | Draws a dot when `Indicator` is not set. |
+| `Tooltip` | string | Row tooltip. |
+
+Sections:
+
+```lua
+Groupbox:AddReorderableDropdown("Sections", {
+    Text = "Sections",
+    Sections = {
+        { Name = "Priority", Values = { "Aimbot", "Silent aim", "Triggerbot" } },
+        { Name = "Extras", Values = { "FOV circle", "Snapline", "Boxes" } },
+    },
+})
+```
+
+- Up and down moves stay inside each section. The first option in a section cannot move up and the last cannot move down.
+- Each instance keeps its own order, sections and expanded state.
+- Clicking an arrow reorders and fires `Callback` and `OnReordered` with the new flat order list.
+
+Methods:
+
+| Method | Result |
+| --- | --- |
+| `GetOrder()` | List of option values in current order. |
+| `GetValue()` | Same as `GetOrder()`. |
+| `GetOptions()` | List of option info tables: `Value`, `Label`, `Icon`, `IconFallback`, `IconColor`, `Indicator`, `Badge`, `Tooltip`, `Section`. |
+| `GetSections()` | List of `{ Name, Values, Options }` groups in display order. |
+| `SetOrder(Order, Silent)` | Reorder options within their sections. Unknown values stay in place. No callback when `Silent` is true. |
+| `SetValue(Order)` | Same as `SetOrder(Order)`. |
+| `MoveUp(Value)` / `MoveDown(Value)` | Move one step. Returns `true` when moved. |
+| `Move(Value, Delta, Silent)` | Move by several steps. Returns `true` when moved. |
+| `SetOptions(Options, Sections)` | Replace all options and sections. Rows rebuild. |
+| `SetSections(Sections)` | Replace options with section groups. |
+| `OnReordered(Func)` (`OnChanged` alias) | Store the reorder callback and call it now with the order list. |
+| `Expand(Instant)`, `Open(Instant)` | Expand the list. |
+| `Collapse(Instant)`, `Close(Instant)` | Collapse the list. |
+| `Toggle(Instant)`, `ToggleExpanded(Instant)` | Flip the expanded state. |
+| `SetExpanded(Bool, Instant)` | Set the expanded state. |
+| `IsExpanded()` | Expanded boolean. |
+
+Handles: `Frame`, `Header`, `HeaderOuter`, `HeaderInner`, `HeaderLabel`, `Label`, `Chevron`, `Body`. Internal rows are in `Component.Sections[i].Options[j]` with `Row`, `RowInner`, `LabelObject`, `IconObject`, `IndicatorObject`, `ArrowUp`, `ArrowDown`, `ArrowUpIcon` and `ArrowDownIcon`.
+
 ## Component API
 
 Every component handle has:

@@ -11502,6 +11502,999 @@ do
         return Image
     end
 
+    function Funcs:AddReorderableDropdown(Idx, Info)
+        Info = Info or {}
+        local Groupbox = self
+        local Container = Groupbox.Container
+
+        local HeaderHeight = 20
+        local RowHeight = 20
+        local RowGap = 2
+        local SectionHeight = 16
+        local SectionGap = 4
+        local BodyGap = 2
+        local ArrowSize = 14
+        local ArrowGap = 2
+        local RightPad = 2
+        local ArrowReserve = RightPad + ArrowSize * 2 + ArrowGap
+        local MaxBodyHeight = tonumber(Info.MaxHeight) or (tonumber(Info.MaxVisibleOptions) or 8) * (RowHeight + RowGap)
+
+        local Reorderable = {
+            Type = 'ReorderableDropdown';
+            Sections = {};
+            Value = {};
+            Expanded = false;
+            Enabled = true;
+            Callback = Info.Callback or function() end;
+        }
+
+        local function NormalizeOption(Entry, Index)
+            if type(Entry) == 'table' then
+                local Value = Entry.Value
+                local Label = Entry.Label or Entry.Text or Entry.Name
+                if Value == nil then
+                    Value = Label
+                end
+                if Value == nil then
+                    Value = tostring(Index)
+                end
+                if Label == nil then
+                    Label = tostring(Value)
+                end
+                return {
+                    Value = Value;
+                    Label = tostring(Label);
+                    Icon = Entry.Icon;
+                    IconFallback = Entry.IconFallback;
+                    IconColor = Entry.IconColor;
+                    Indicator = Entry.Indicator;
+                    IndicatorColor = Entry.IndicatorColor;
+                    Badge = Entry.Badge;
+                    Tooltip = Entry.Tooltip;
+                    Source = Entry;
+                }
+            end
+            return {
+                Value = Entry;
+                Label = tostring(Entry);
+                Source = Entry;
+            }
+        end
+
+        local function IsSectionEntry(Entry)
+            return type(Entry) == 'table' and Entry.Value == nil and (type(Entry.Options) == 'table' or type(Entry.Values) == 'table')
+        end
+
+        local function ParseOptions(RawOptions, RawSections)
+            local Parsed = {}
+            local function AddSection(Name, List)
+                local Section = { Name = Name; Options = {} }
+                for Index, Entry in next, List or {} do
+                    local Option = NormalizeOption(Entry, Index)
+                    Option.Section = Section
+                    table.insert(Section.Options, Option)
+                end
+                if #Section.Options > 0 then
+                    table.insert(Parsed, Section)
+                end
+            end
+            local Raw = type(RawOptions) == 'table' and RawOptions or {}
+            local HasEntries = false
+            for _, Entry in next, Raw do
+                if IsSectionEntry(Entry) then
+                    HasEntries = true
+                    break
+                end
+            end
+            if HasEntries then
+                local Current = nil
+                for Index, Entry in next, Raw do
+                    if IsSectionEntry(Entry) then
+                        Current = { Name = Entry.Name or Entry.Title or Entry.Section or 'Section'; Options = {} }
+                        for OptIndex, OptEntry in next, Entry.Options or Entry.Values do
+                            local Option = NormalizeOption(OptEntry, OptIndex)
+                            Option.Section = Current
+                            table.insert(Current.Options, Option)
+                        end
+                        if #Current.Options > 0 then
+                            table.insert(Parsed, Current)
+                        else
+                            Current = nil
+                        end
+                    else
+                        if not Current or Current.Name ~= nil then
+                            Current = { Name = nil; Options = {} }
+                            table.insert(Parsed, Current)
+                        end
+                        local Option = NormalizeOption(Entry, Index)
+                        Option.Section = Current
+                        table.insert(Current.Options, Option)
+                    end
+                end
+                for Index = #Parsed, 1, -1 do
+                    if #Parsed[Index].Options == 0 then
+                        table.remove(Parsed, Index)
+                    end
+                end
+            elseif type(RawSections) == 'table' and #RawSections > 0 then
+                if #Raw > 0 then
+                    AddSection(nil, Raw)
+                end
+                for _, Section in next, RawSections do
+                    if type(Section) == 'table' then
+                        AddSection(Section.Name or Section.Title or Section.Section or 'Section', Section.Options or Section.Values or {})
+                    end
+                end
+            else
+                AddSection(nil, Raw)
+            end
+            return Parsed
+        end
+
+        local Root = Library:Create('Frame', {
+            Name = 'ReorderableDropdown';
+            BackgroundTransparency = 1;
+            Size = UDim2.new(1, 0, 0, HeaderHeight);
+            ZIndex = 1;
+            Parent = Container;
+        })
+
+        local HeaderOuter = Library:Create('Frame', {
+            Name = 'Header';
+            BackgroundColor3 = Color3.new(0, 0, 0);
+            BorderColor3 = Color3.new(0, 0, 0);
+            Size = UDim2.new(1, -4, 0, HeaderHeight);
+            ZIndex = 5;
+            Parent = Root;
+        })
+        Library:AddToRegistry(HeaderOuter, { BorderColor3 = 'Black' })
+        local HeaderInner = Library:Create('Frame', {
+            Name = 'Inner';
+            BackgroundColor3 = Library.MainColor;
+            BorderSizePixel = 0;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = 6;
+            Parent = HeaderOuter;
+        })
+        Library:AddToRegistry(HeaderInner, {
+            BackgroundColor3 = 'MainColor';
+            BorderColor3 = 'OutlineColor';
+        })
+        local HeaderTitle = tostring(Info.Text or Info.Title or 'Options')
+        local HeaderLabel = Library:CreateLabel({
+            Name = 'HeaderLabel';
+            Position = UDim2.fromOffset(6, 0);
+            Size = UDim2.new(1, -30, 1, 0);
+            TextSize = Library.FontSize;
+            Text = HeaderTitle;
+            TextXAlignment = Enum.TextXAlignment.Left;
+            TextTruncate = Enum.TextTruncate.AtEnd;
+            ZIndex = 7;
+            Parent = HeaderInner;
+        })
+        local Chevron = Library:CreateIcon('chevron-down', {
+            Name = 'ToggleIcon';
+            AnchorPoint = Vector2.new(0, 0.5);
+            Position = UDim2.new(1, -16, 0.5, 0);
+            Size = UDim2.fromOffset(12, 12);
+            TextSize = 12;
+            ZIndex = 8;
+            Parent = HeaderInner;
+        }, '⌄')
+
+        local Body = Library:Create('ScrollingFrame', {
+            Name = 'Options';
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            ClipsDescendants = true;
+            Position = UDim2.fromOffset(0, HeaderHeight + BodyGap);
+            Size = UDim2.new(1, -4, 0, 0);
+            CanvasSize = UDim2.new(0, 0, 0, 0);
+            Visible = false;
+            ScrollingEnabled = true;
+            ScrollingDirection = Enum.ScrollingDirection.Y;
+            ScrollBarThickness = Library.ScrollBarThickness;
+            ZIndex = 5;
+            Parent = Root;
+        })
+        Library:AddToRegistry(Body, { ScrollBarImageColor3 = 'AccentColor' })
+        Reorderable.Frame = Root
+        Reorderable.Header = HeaderOuter
+        Reorderable.HeaderOuter = HeaderOuter
+        Reorderable.HeaderInner = HeaderInner
+        Reorderable.HeaderLabel = HeaderLabel
+        Reorderable.Label = HeaderLabel
+        Reorderable.Chevron = Chevron
+        Reorderable.Body = Body
+
+        local TotalContentHeight = 0
+        local function UpdateRootSize()
+            local Height = HeaderHeight
+            if Body.Visible and Body.Size.Y.Offset > 0 then
+                Height = Height + BodyGap + Body.Size.Y.Offset
+            end
+            Root.Size = UDim2.new(1, 0, 0, Height)
+            if Groupbox and Groupbox.Resize then
+                Groupbox:Resize()
+            end
+        end
+        Body:GetPropertyChangedSignal('Size'):Connect(UpdateRootSize)
+        Body:GetPropertyChangedSignal('Visible'):Connect(UpdateRootSize)
+
+        local function CreateIndicator(Option, ParentFrame)
+            local Indicator = Option.Indicator
+            if Indicator == nil and Option.Badge ~= nil then
+                Indicator = { Text = Option.Badge }
+            end
+            if Indicator == nil and typeof(Option.IndicatorColor) == 'Color3' then
+                Indicator = Option.IndicatorColor
+            end
+            if Indicator == nil then
+                return nil, 0
+            end
+            if typeof(Indicator) == 'Color3' then
+                local Dot = Library:Create('Frame', {
+                    Name = 'Indicator';
+                    AnchorPoint = Vector2.new(0, 0.5);
+                    BackgroundColor3 = Indicator;
+                    BorderSizePixel = 0;
+                    Size = UDim2.fromOffset(6, 6);
+                    ZIndex = 8;
+                    Parent = ParentFrame;
+                })
+                Library:AddToRegistry(Dot, { BackgroundColor3 = function() return Indicator end })
+                return Dot, 6
+            end
+            if type(Indicator) == 'string' then
+                Indicator = { Text = Indicator }
+            end
+            if type(Indicator) ~= 'table' then
+                return nil, 0
+            end
+            if Indicator.Text ~= nil then
+                local Text = tostring(Indicator.Text)
+                local TextSize = math.max(Library.FontSize - 3, 8)
+                local Width = math.max(math.ceil(Library:GetTextBounds(Text, Library.Font, TextSize)) + 10, 14)
+                local Bg = Indicator.BackgroundColor or Indicator.Color
+                local Pill = Library:Create('Frame', {
+                    Name = 'Indicator';
+                    AnchorPoint = Vector2.new(0, 0.5);
+                    BackgroundColor3 = typeof(Bg) == 'Color3' and Bg or Library.AccentColor;
+                    BorderSizePixel = 0;
+                    Size = UDim2.fromOffset(Width, math.max(TextSize + 4, 12));
+                    ZIndex = 8;
+                    Parent = ParentFrame;
+                })
+                if typeof(Bg) == 'Color3' then
+                    Library:AddToRegistry(Pill, { BackgroundColor3 = function() return Bg end })
+                else
+                    Library:AddToRegistry(Pill, { BackgroundColor3 = 'AccentColor' })
+                end
+                Library:SetCorner(Pill, tonumber(Indicator.CornerRadius) or 4)
+                local Label = Library:CreateLabel({
+                    Name = 'IndicatorLabel';
+                    Size = UDim2.new(1, 0, 1, 0);
+                    TextSize = TextSize;
+                    Text = Text;
+                    TextXAlignment = Enum.TextXAlignment.Center;
+                    TextTruncate = Enum.TextTruncate.AtEnd;
+                    ZIndex = 9;
+                    Parent = Pill;
+                })
+                local TextColor = Indicator.TextColor
+                if typeof(TextColor) == 'Color3' then
+                    Library:SetRegistryColor(Label, 'TextColor3', TextColor)
+                else
+                    Library:RemoveFromRegistry(Label)
+                    Library:AddToRegistry(Label, { TextColor3 = 'MainColor' })
+                    Label.TextColor3 = Library.MainColor
+                end
+                return Pill, Width
+            end
+            if type(Indicator.Icon) == 'string' and Indicator.Icon ~= '' then
+                local Size = tonumber(Indicator.Size) or 12
+                local Icon = Library:CreateIcon(Indicator.Icon, {
+                    Name = 'Indicator';
+                    AnchorPoint = Vector2.new(0, 0.5);
+                    Size = UDim2.fromOffset(Size, Size);
+                    TextSize = Size;
+                    ZIndex = 8;
+                    Parent = ParentFrame;
+                }, Indicator.IconFallback or '•')
+                local Color = Indicator.IconColor or Indicator.Color
+                if typeof(Color) == 'Color3' then
+                    Library:SetRegistryColor(Icon, 'TextColor3', Color)
+                end
+                return Icon, Size
+            end
+            local DotColor = Indicator.Color
+            if typeof(DotColor) == 'Color3' then
+                local Dot = Library:Create('Frame', {
+                    Name = 'Indicator';
+                    AnchorPoint = Vector2.new(0, 0.5);
+                    BackgroundColor3 = DotColor;
+                    BorderSizePixel = 0;
+                    Size = UDim2.fromOffset(6, 6);
+                    ZIndex = 8;
+                    Parent = ParentFrame;
+                })
+                Library:AddToRegistry(Dot, { BackgroundColor3 = function() return DotColor end })
+                return Dot, 6
+            end
+            return nil, 0
+        end
+
+        local function CreateArrow(Option, ParentFrame, Direction)
+            local Up = Direction == 'Up'
+            local Arrow = Library:Create('Frame', {
+                Name = Up and 'MoveUp' or 'MoveDown';
+                AnchorPoint = Vector2.new(0, 0.5);
+                BackgroundColor3 = Library.BackgroundColor;
+                BorderSizePixel = 0;
+                Position = Up and UDim2.new(1, -(RightPad + ArrowSize * 2 + ArrowGap), 0.5, 0) or UDim2.new(1, -(RightPad + ArrowSize), 0.5, 0);
+                Size = UDim2.fromOffset(ArrowSize, ArrowSize);
+                ZIndex = 8;
+                Active = true;
+                Parent = ParentFrame;
+            })
+            Library:AddToRegistry(Arrow, { BackgroundColor3 = 'BackgroundColor' })
+            Library:SetCorner(Arrow, 3)
+            local Icon = Library:CreateIcon(Up and 'arrow-up' or 'arrow-down', {
+                Name = 'ArrowIcon';
+                AnchorPoint = Vector2.new(0.5, 0.5);
+                Position = UDim2.fromScale(0.5, 0.5);
+                Size = UDim2.fromOffset(10, 10);
+                TextSize = 10;
+                ZIndex = 9;
+                Parent = Arrow;
+            }, Up and '↑' or '↓')
+            Library:OnHighlight(Arrow, Arrow,
+                { BackgroundColor3 = 'AccentColor' },
+                { BackgroundColor3 = 'BackgroundColor' },
+                Reorderable
+            )
+            local Field = Up and 'ArrowUp' or 'ArrowDown'
+            Option[Field] = Arrow
+            Option[Field .. 'Icon'] = Icon
+            Library:ConnectTap(Arrow, function()
+                if Reorderable.Enabled == false or not Arrow.Active then
+                    return
+                end
+                if Library:MouseIsOverOpenedFrame() then
+                    return
+                end
+                if Up then
+                    Reorderable:MoveUp(Option.Value)
+                else
+                    Reorderable:MoveDown(Option.Value)
+                end
+            end)
+            Library:AddFocusable(Arrow, {
+                Activate = function()
+                    if Reorderable.Enabled == false or not Arrow.Active then
+                        return
+                    end
+                    if Up then
+                        Reorderable:MoveUp(Option.Value)
+                    else
+                        Reorderable:MoveDown(Option.Value)
+                    end
+                end;
+            })
+            return Arrow
+        end
+
+        local function CreateRow(Option, Section)
+            local Row = Library:Create('Frame', {
+                Name = 'Option';
+                BackgroundColor3 = Color3.new(0, 0, 0);
+                BorderColor3 = Color3.new(0, 0, 0);
+                Position = UDim2.fromOffset(0, 0);
+                Size = UDim2.new(1, -6, 0, RowHeight);
+                ZIndex = 6;
+                Parent = Body;
+            })
+            Library:AddToRegistry(Row, { BorderColor3 = 'Black' })
+            local Inner = Library:Create('Frame', {
+                Name = 'Inner';
+                BackgroundColor3 = Library.MainColor;
+                BorderSizePixel = 0;
+                Size = UDim2.new(1, 0, 1, 0);
+                ZIndex = 7;
+                Parent = Row;
+            })
+            Library:AddToRegistry(Inner, {
+                BackgroundColor3 = 'MainColor';
+                BorderColor3 = 'OutlineColor';
+            })
+            Library:OnHighlight(Row, Row,
+                { BorderColor3 = 'AccentColor' },
+                { BorderColor3 = 'Black' },
+                Reorderable
+            )
+            Option.Row = Row
+            Option.RowInner = Inner
+            local Left = 5
+            if type(Option.Icon) == 'string' and Option.Icon ~= '' then
+                local Icon = Library:CreateIcon(Option.Icon, {
+                    Name = 'OptionIcon';
+                    AnchorPoint = Vector2.new(0, 0.5);
+                    Position = UDim2.new(0, 4, 0.5, 0);
+                    Size = UDim2.fromOffset(12, 12);
+                    TextSize = 12;
+                    ZIndex = 9;
+                    Parent = Inner;
+                }, Option.IconFallback or '•')
+                if typeof(Option.IconColor) == 'Color3' then
+                    Library:SetRegistryColor(Icon, 'TextColor3', Option.IconColor)
+                end
+                Option.IconObject = Icon
+                Left = 19
+            end
+            CreateArrow(Option, Inner, 'Up')
+            CreateArrow(Option, Inner, 'Down')
+            local IndicatorObject, IndicatorWidth = CreateIndicator(Option, Inner)
+            if IndicatorObject then
+                IndicatorObject.Position = UDim2.new(1, -(ArrowReserve + 2 + IndicatorWidth), 0.5, 0)
+            end
+            local Label = Library:CreateLabel({
+                Name = 'OptionLabel';
+                Position = UDim2.fromOffset(Left, 0);
+                Size = UDim2.new(1, -(Left + ArrowReserve + 4 + (IndicatorWidth > 0 and (IndicatorWidth + 2) or 0)), 1, 0);
+                TextSize = Library.FontSize;
+                Text = Option.Label;
+                TextXAlignment = Enum.TextXAlignment.Left;
+                TextTruncate = Enum.TextTruncate.AtEnd;
+                ZIndex = 8;
+                Parent = Inner;
+            })
+            Option.LabelObject = Label
+            Option.IndicatorObject = IndicatorObject
+            if type(Option.Tooltip) == 'string' then
+                Library:AddToolTip(Option.Tooltip, Row)
+            end
+        end
+
+        local function CreateSectionHeader(Section)
+            local Header = Library:Create('Frame', {
+                Name = 'SectionHeader';
+                BackgroundTransparency = 1;
+                Position = UDim2.fromOffset(0, 0);
+                Size = UDim2.new(1, -6, 0, SectionHeight);
+                ZIndex = 6;
+                Parent = Body;
+            })
+            local Label = Library:CreateLabel({
+                Name = 'SectionLabel';
+                Position = UDim2.fromOffset(5, 0);
+                Size = UDim2.new(1, -10, 1, 0);
+                TextSize = math.max(Library.FontSize - 2, 8);
+                Text = '• ' .. tostring(Section.Name);
+                TextColor3 = Library.AccentColor;
+                TextXAlignment = Enum.TextXAlignment.Left;
+                TextTruncate = Enum.TextTruncate.AtEnd;
+                ZIndex = 7;
+                Parent = Header;
+            })
+            Library:AddToRegistry(Label, { TextColor3 = 'AccentColor' })
+            Section.HeaderFrame = Header
+            Section.HeaderLabel = Label
+        end
+
+        local function DestroyFrameTree(Frame)
+            if not Frame then
+                return
+            end
+            for _, Descendant in next, Frame:GetDescendants() do
+                Library:RemoveFocusable(Descendant)
+                Library:RemoveFromRegistry(Descendant)
+            end
+            Library:RemoveFocusable(Frame)
+            Library:RemoveFromRegistry(Frame)
+            pcall(function() Frame:Destroy() end)
+        end
+
+        local function ClearFrames()
+            for _, Section in next, Reorderable.Sections do
+                for _, Option in next, Section.Options do
+                    DestroyFrameTree(Option.Row)
+                    Option.Row = nil
+                    Option.RowInner = nil
+                    Option.IconObject = nil
+                    Option.LabelObject = nil
+                    Option.IndicatorObject = nil
+                    Option.ArrowUp = nil
+                    Option.ArrowDown = nil
+                    Option.ArrowUpIcon = nil
+                    Option.ArrowDownIcon = nil
+                end
+                DestroyFrameTree(Section.HeaderFrame)
+                Section.HeaderFrame = nil
+                Section.HeaderLabel = nil
+            end
+        end
+
+        local function CreateFrames()
+            for _, Section in next, Reorderable.Sections do
+                if Section.Name ~= nil and #Section.Options > 0 then
+                    CreateSectionHeader(Section)
+                end
+                for _, Option in next, Section.Options do
+                    CreateRow(Option, Section)
+                end
+            end
+        end
+
+        local function ApplyLayout(Animate)
+            local Entries = {}
+            local Y = 0
+            for _, Section in next, Reorderable.Sections do
+                if #Section.Options > 0 then
+                    if Section.Name ~= nil and Section.HeaderFrame then
+                        if #Entries > 0 then
+                            Y = Y + SectionGap
+                        end
+                        table.insert(Entries, { Type = 'Section'; Section = Section; Frame = Section.HeaderFrame; Y = Y })
+                        Y = Y + SectionHeight
+                    end
+                    for _, Option in next, Section.Options do
+                        table.insert(Entries, { Type = 'Option'; Option = Option; Section = Section; Frame = Option.Row; Y = Y })
+                        Y = Y + RowHeight + RowGap
+                    end
+                end
+            end
+            TotalContentHeight = math.max(Y - RowGap, 0)
+            local Animated = Animate and Library:AnimationsEnabled(Reorderable)
+            local Duration = Library:GetAnimationDuration(0.16, Reorderable)
+            local Style = Library:GetAnimationStyle(Reorderable)
+            for _, Entry in next, Entries do
+                local Frame = Entry.Frame
+                if Frame then
+                    local Target = UDim2.fromOffset(0, Entry.Y)
+                    if Animated then
+                        Library:Tween(Frame, Duration, { Position = Target }, Style, Enum.EasingDirection.Out)
+                    else
+                        Frame.Position = Target
+                    end
+                end
+            end
+            for _, Section in next, Reorderable.Sections do
+                local Count = #Section.Options
+                for Position, Option in next, Section.Options do
+                    local CanUp = Position > 1
+                    local CanDown = Position < Count
+                    if Option.ArrowUp then
+                        Option.ArrowUp.Active = CanUp
+                        Option.ArrowUpIcon.TextTransparency = CanUp and 0 or 0.65
+                    end
+                    if Option.ArrowDown then
+                        Option.ArrowDown.Active = CanDown
+                        Option.ArrowDownIcon.TextTransparency = CanDown and 0 or 0.65
+                    end
+                end
+            end
+            Body.CanvasSize = UDim2.new(0, 0, 0, TotalContentHeight)
+            if Reorderable.Expanded then
+                local Target = math.min(TotalContentHeight, MaxBodyHeight)
+                Body.Visible = Target > 0
+                if Body.Size.Y.Offset ~= Target then
+                    if Animated then
+                        Library:Tween(Body, Duration, { Size = UDim2.new(Body.Size.X.Scale, Body.Size.X.Offset, 0, Target) }, Style, Enum.EasingDirection.Out)
+                    else
+                        Body.Size = UDim2.new(Body.Size.X.Scale, Body.Size.X.Offset, 0, Target)
+                    end
+                end
+            end
+            UpdateRootSize()
+        end
+
+        local ExpandToken = nil
+        local function ApplyExpanded(Expanded, Instant)
+            Expanded = Expanded == true
+            Reorderable.Expanded = Expanded
+            local Token = {}
+            ExpandToken = Token
+            local Animated = Library:AnimationsEnabled(Reorderable) and not Instant
+            local Duration = Library:GetAnimationDuration(0.18, Reorderable)
+            local Style = Library:GetAnimationStyle(Reorderable)
+            local Target = math.min(TotalContentHeight, MaxBodyHeight)
+            if Expanded and Target > 0 then
+                Body.Visible = true
+                if Animated then
+                    Library:Tween(Body, Duration, { Size = UDim2.new(Body.Size.X.Scale, Body.Size.X.Offset, 0, Target) }, Style, Enum.EasingDirection.Out)
+                    Library:Tween(Chevron, Duration, { Rotation = 180 }, Library:GetAnimationStyle(Reorderable, Enum.EasingStyle.Quad), Enum.EasingDirection.Out)
+                    task.delay(Duration, function()
+                        if ExpandToken == Token and Reorderable.Expanded then
+                            UpdateRootSize()
+                        end
+                    end)
+                else
+                    Body.Size = UDim2.new(Body.Size.X.Scale, Body.Size.X.Offset, 0, Target)
+                    Chevron.Rotation = 180
+                end
+            else
+                if Animated and Body.Visible and Body.Size.Y.Offset > 0 then
+                    Library:Tween(Body, Duration, { Size = UDim2.new(Body.Size.X.Scale, Body.Size.X.Offset, 0, 0) }, Style, Enum.EasingDirection.Out)
+                    Library:Tween(Chevron, Duration, { Rotation = 0 }, Library:GetAnimationStyle(Reorderable, Enum.EasingStyle.Quad), Enum.EasingDirection.Out)
+                    task.delay(Duration, function()
+                        if ExpandToken == Token and not Reorderable.Expanded then
+                            Body.Visible = false
+                            UpdateRootSize()
+                        end
+                    end)
+                else
+                    Body.Size = UDim2.new(Body.Size.X.Scale, Body.Size.X.Offset, 0, 0)
+                    Body.Visible = false
+                    Chevron.Rotation = 0
+                end
+            end
+            UpdateRootSize()
+        end
+
+        function Reorderable:GetOrder()
+            local Order = {}
+            for _, Section in next, self.Sections do
+                for _, Option in next, Section.Options do
+                    table.insert(Order, Option.Value)
+                end
+            end
+            return Order
+        end
+
+        function Reorderable:GetOptions()
+            local List = {}
+            for _, Section in next, self.Sections do
+                for _, Option in next, Section.Options do
+                    table.insert(List, {
+                        Value = Option.Value;
+                        Label = Option.Label;
+                        Icon = Option.Icon;
+                        IconFallback = Option.IconFallback;
+                        IconColor = Option.IconColor;
+                        Indicator = Option.Indicator;
+                        Badge = Option.Badge;
+                        Tooltip = Option.Tooltip;
+                        Section = Section.Name;
+                    })
+                end
+            end
+            return List
+        end
+
+        function Reorderable:GetSections()
+            local List = {}
+            for _, Section in next, self.Sections do
+                local Values = {}
+                for _, Option in next, Section.Options do
+                    table.insert(Values, Option.Value)
+                end
+                table.insert(List, { Name = Section.Name; Values = Values; Options = Values })
+            end
+            return List
+        end
+
+        function Reorderable:GetValue()
+            return self:GetOrder()
+        end
+
+        local function Commit()
+            Reorderable.Value = Reorderable:GetOrder()
+            Library:SafeCallback(Reorderable.Callback, Reorderable.Value, Reorderable)
+            Library:SafeCallback(Reorderable.Changed, Reorderable.Value, Reorderable)
+            Library:UpdateDependencyBoxes()
+            Library:AttemptSave()
+        end
+
+        local function FindOption(Target)
+            if type(Target) == 'table' and Target.Value ~= nil then
+                Target = Target.Value
+            end
+            for _, Section in next, Reorderable.Sections do
+                for Position, Option in next, Section.Options do
+                    if Option.Value == Target then
+                        return Option, Section, Position
+                    end
+                end
+            end
+            return nil, nil, nil
+        end
+
+        local function ReorderAt(Section, Position, Delta, Silent)
+            local Target = Position + Delta
+            if Target < 1 or Target > #Section.Options then
+                return false
+            end
+            Section.Options[Position], Section.Options[Target] = Section.Options[Target], Section.Options[Position]
+            ApplyLayout(true)
+            Reorderable.Value = Reorderable:GetOrder()
+            if not Silent then
+                Commit()
+            end
+            return true
+        end
+
+        function Reorderable:MoveUp(Target, Silent)
+            local Option, Section, Position = FindOption(Target)
+            if not Option then
+                return false
+            end
+            return ReorderAt(Section, Position, -1, Silent)
+        end
+
+        function Reorderable:MoveDown(Target, Silent)
+            local Option, Section, Position = FindOption(Target)
+            if not Option then
+                return false
+            end
+            return ReorderAt(Section, Position, 1, Silent)
+        end
+
+        function Reorderable:Move(Target, Delta, Silent)
+            Delta = tonumber(Delta)
+            if not Delta or Delta == 0 then
+                return false
+            end
+            local Step = Delta > 0 and 1 or -1
+            local Moved = false
+            for _ = 1, math.abs(Delta) do
+                local Option, Section, Position = FindOption(Target)
+                if not Option or not ReorderAt(Section, Position, Step, true) then
+                    break
+                end
+                Moved = true
+            end
+            if Moved then
+                Reorderable.Value = Reorderable:GetOrder()
+                if not Silent then
+                    Commit()
+                end
+            end
+            return Moved
+        end
+
+        function Reorderable:SetOrder(Order, Silent, Instant)
+            if type(Order) ~= 'table' then
+                return self
+            end
+            local Rank = {}
+            local NextRank = 0
+            for _, Entry in next, Order do
+                local Value = Entry
+                if type(Entry) == 'table' and Entry.Value ~= nil then
+                    Value = Entry.Value
+                end
+                if Rank[Value] == nil then
+                    NextRank = NextRank + 1
+                    Rank[Value] = NextRank
+                end
+            end
+            local Changed = false
+            for _, Section in next, self.Sections do
+                local Indexed = {}
+                for Index, Option in next, Section.Options do
+                    Indexed[Index] = { Option = Option; Index = Index }
+                end
+                table.sort(Indexed, function(A, B)
+                    local RA, RB = Rank[A.Option.Value], Rank[B.Option.Value]
+                    if RA ~= nil and RB ~= nil then
+                        if RA == RB then
+                            return A.Index < B.Index
+                        end
+                        return RA < RB
+                    elseif RA ~= nil then
+                        return true
+                    elseif RB ~= nil then
+                        return false
+                    end
+                    return A.Index < B.Index
+                end)
+                local NewOrder = {}
+                for Index, Entry in next, Indexed do
+                    if Section.Options[Index] ~= Entry.Option then
+                        Changed = true
+                    end
+                    NewOrder[Index] = Entry.Option
+                end
+                Section.Options = NewOrder
+            end
+            if Changed then
+                ApplyLayout(not Instant)
+            end
+            self.Value = self:GetOrder()
+            if Changed and not Silent then
+                Commit()
+            end
+            return self
+        end
+
+        function Reorderable:SetValue(Value)
+            return self:SetOrder(Value)
+        end
+
+        function Reorderable:SetOptions(NewOptions, NewSections)
+            ClearFrames()
+            self.Sections = ParseOptions(NewOptions, NewSections)
+            CreateFrames()
+            ApplyLayout(false)
+            self.Value = self:GetOrder()
+            return self
+        end
+
+        function Reorderable:SetSections(NewSections)
+            return self:SetOptions({}, NewSections)
+        end
+
+        function Reorderable:OnReordered(Func)
+            Reorderable.Changed = Func
+            if type(Func) == 'function' then
+                Func(Reorderable:GetOrder(), Reorderable)
+            end
+            return Reorderable
+        end
+
+        function Reorderable:OnChanged(Func)
+            return Reorderable:OnReordered(Func)
+        end
+
+        function Reorderable:SetExpanded(Expanded, Instant)
+            ApplyExpanded(Expanded, Instant)
+            return self
+        end
+
+        function Reorderable:IsExpanded()
+            return self.Expanded == true
+        end
+
+        function Reorderable:Expand(Instant)
+            return self:SetExpanded(true, Instant)
+        end
+
+        function Reorderable:Collapse(Instant)
+            return self:SetExpanded(false, Instant)
+        end
+
+        function Reorderable:ToggleExpanded(Instant)
+            return self:SetExpanded(not self.Expanded, Instant)
+        end
+
+        function Reorderable:Toggle(Instant)
+            return self:ToggleExpanded(Instant)
+        end
+
+        function Reorderable:Open(Instant)
+            return self:Expand(Instant)
+        end
+
+        function Reorderable:Close(Instant)
+            return self:Collapse(Instant)
+        end
+
+        function Reorderable:ApplySkinStyle()
+            local Modern = Library:GetSkinOption('ComponentStyle', 'Default') == 'Modern'
+            local Height = tonumber(Library:GetToken('ControlHeight')) or (Modern and 24 or 20)
+            HeaderHeight = Height
+            self.HeaderHeight = Height
+            local WidthOffset = Modern and 0 or -4
+            HeaderOuter.Size = UDim2.new(1, WidthOffset, 0, Height)
+            HeaderLabel.Position = UDim2.fromOffset(6, 0)
+            HeaderLabel.Size = UDim2.new(1, -30, 1, 0)
+            if self.IconObject then
+                HeaderLabel.Position = UDim2.fromOffset(19, 0)
+                HeaderLabel.Size = UDim2.new(1, -45, 1, 0)
+            end
+            Chevron.Position = UDim2.new(1, -16, 0.5, 0)
+            Body.Position = UDim2.fromOffset(0, Height + BodyGap)
+            local Corner = Library.CornerRadius
+            local Radius = Modern and tonumber(Library:GetSkinOption('ButtonCornerRadius', 5)) or nil
+            if Radius then
+                Corner = UDim.new(0, Radius)
+            end
+            Library:SetCorner(HeaderOuter, Corner)
+            Library:SetCorner(HeaderInner, Corner)
+            for _, Section in next, self.Sections do
+                for _, Option in next, Section.Options do
+                    if Option.Row then
+                        Library:SetCorner(Option.Row, Corner)
+                        Library:SetCorner(Option.RowInner, Corner)
+                    end
+                    if Option.ArrowUp then
+                        Library:SetCorner(Option.ArrowUp, 4)
+                    end
+                    if Option.ArrowDown then
+                        Library:SetCorner(Option.ArrowDown, 4)
+                    end
+                end
+            end
+            local TargetHeight = self.Expanded and math.min(TotalContentHeight, MaxBodyHeight) or Body.Size.Y.Offset
+            Body.Size = UDim2.new(1, WidthOffset, 0, TargetHeight)
+            if self.Expanded then
+                Body.Visible = TotalContentHeight > 0
+            end
+            UpdateRootSize()
+            return self
+        end
+
+        Reorderable.Sections = ParseOptions(Info.Options or Info.Values, Info.Sections)
+        CreateFrames()
+        ApplyLayout(false)
+        local InitialOrder = Info.Order or Info.Default
+        if type(InitialOrder) == 'table' then
+            Reorderable:SetOrder(InitialOrder, true, true)
+        end
+        ApplyExpanded(Info.Expanded == true or Info.DefaultExpanded == true or Info.Open == true, true)
+
+        Library:OnHighlight(HeaderOuter, HeaderOuter,
+            { BorderColor3 = 'AccentColor' },
+            { BorderColor3 = 'Black' },
+            Reorderable
+        )
+        if type(Info.Tooltip) == 'string' then
+            Library:AddToolTip(Info.Tooltip, HeaderOuter)
+        end
+        Library:ConnectTap(HeaderOuter, function()
+            if Reorderable.Enabled == false then
+                return
+            end
+            if Library:MouseIsOverOpenedFrame() then
+                return
+            end
+            Reorderable:ToggleExpanded()
+        end)
+        Library:AddFocusable(HeaderOuter, {
+            Activate = function()
+                if Reorderable.Enabled == false then
+                    return
+                end
+                Reorderable:ToggleExpanded()
+            end;
+        })
+
+        Library:AddComponentAPI(Reorderable, {
+            Frame = Root;
+            Label = HeaderLabel;
+            Groupbox = Groupbox;
+            ColorTarget = HeaderInner;
+            Info = Info;
+            Text = HeaderTitle;
+            IconParent = function()
+                return HeaderInner
+            end;
+            IconSize = 12;
+            OnIcon = function(Self, Icon)
+                if Icon then
+                    Icon.AnchorPoint = Vector2.new(0, 0.5)
+                    Icon.Position = UDim2.new(0, 5, 0.5, 0)
+                    Icon.Size = UDim2.fromOffset(Self.IconSize or 12, Self.IconSize or 12)
+                    Icon.ZIndex = 9
+                    HeaderLabel.Position = UDim2.fromOffset(19, 0)
+                    HeaderLabel.Size = UDim2.new(1, -45, 1, 0)
+                else
+                    HeaderLabel.Position = UDim2.fromOffset(6, 0)
+                    HeaderLabel.Size = UDim2.new(1, -30, 1, 0)
+                end
+            end;
+            OnDestroy = function(Self)
+                for _, Section in next, Self.Sections do
+                    for _, Option in next, Section.Options do
+                        if Option.ArrowUp then
+                            Library:RemoveFocusable(Option.ArrowUp)
+                        end
+                        if Option.ArrowDown then
+                            Library:RemoveFocusable(Option.ArrowDown)
+                        end
+                    end
+                end
+                Library:RemoveFocusable(HeaderOuter)
+            end;
+        })
+
+        Groupbox:AddBlank(Info.BlankSize or 5)
+        Groupbox:Resize()
+
+        Options[Idx] = Reorderable
+        return Reorderable
+    end
+
     function Funcs:AddSpacer(Size)
         return self:AddBlank(tonumber(Size) or 6)
     end
